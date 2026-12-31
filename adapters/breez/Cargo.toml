@@ -1,0 +1,37 @@
+[workspace]
+# Empty on purpose: standalone workspace, same convention as every other adapter
+# (see adapters/lightning/Cargo.toml) — never a member of the root kernel workspace or of any
+# sibling adapter's, so the frozen kernel graph can never gain a dependency edge on this crate or
+# its (large) SDK dependency tree.
+
+[package]
+name = "satbraid-breez"
+description = "Lightning and Spark payment execution via the Breez SDK, behind satbraid-lightning's InvoiceExecutor boundary."
+version = "0.1.0"
+edition = "2021"
+# breez-sdk-spark itself declares rust-version = 1.88 (edition 2024); this crate follows suit
+# rather than the frozen kernel crates' 1.75 floor, since it is not part of that frozen graph.
+rust-version = "1.88"
+license = "Apache-2.0"
+publish = false
+
+# Deliberately does not touch any kernel crate directly: only satbraid-payments (the trait
+# vocabulary) and satbraid-lightning (the BOLT11 validation this executor plugs into), exactly
+# the dependency shape adapters/lightning::ClnRpcExecutor already has.
+[dependencies]
+satbraid-payments = { path = "../../crates/payments" }
+satbraid-primitives = { path = "../../crates/primitives" }
+satbraid-risk = { path = "../../crates/risk" }
+satbraid-wallet-policy = { path = "../../crates/wallet-policy" }
+satbraid-lightning = { path = "../lightning" }
+thiserror = "1"
+# Pinned to the 0.25.0 tag's exact commit, not a floating branch — see README for why a git
+# dependency is used at all (not yet published to crates.io) and the license (MIT) review note.
+breez-sdk-spark = { git = "https://github.com/breez/spark-sdk", rev = "512453108958a7e31c870b30c8cc67d44fa3607b", features = [
+    "sqlite",
+] }
+tokio = { version = "1", default-features = false, features = ["rt-multi-thread"] }
+hex = "0.4"
+
+[dev-dependencies]
+lightning-invoice = { version = "=0.34.1", features = ["std"] }

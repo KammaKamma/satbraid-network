@@ -1,0 +1,37 @@
+[workspace]
+
+[package]
+name = "satbraid-wallet-policy-fuzz"
+version = "0.0.0"
+publish = false
+edition = "2021"
+
+[package.metadata]
+cargo-fuzz = true
+
+[dependencies]
+libfuzzer-sys = "0.4"
+arbitrary = { version = "1", features = ["derive"] }
+
+[dependencies.satbraid-wallet-policy]
+path = ".."
+
+[dependencies.satbraid-risk]
+path = "../../risk"
+
+[dependencies.satbraid-protocol]
+path = "../../protocol"
+
+[[bin]]
+name = "single-use-auth"
+path = "fuzz_targets/single_use_auth.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "scoped-auth"
+path = "fuzz_targets/scoped_auth.rs"
+test = false
+doc = false
+bench = false

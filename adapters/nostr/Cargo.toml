@@ -1,0 +1,46 @@
+[workspace]
+# Empty on purpose: adapters/nostr is its own workspace root, independent of the kernel
+# workspace at the repository root. Same reasoning as adapters/mcp — see the comment there and
+# docs/ARCHITECTURE.md's architecture freeze.
+
+[package]
+name = "satbraid-nostr"
+description = "Nostr adapter: publishes and discovers SatBraid offers and quotes over public relays."
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.75"
+license = "Apache-2.0"
+publish = false
+
+[dependencies]
+satbraid-protocol = { path = "../../crates/protocol" }
+k256 = { version = "0.13", default-features = false, features = ["schnorr", "ecdh", "alloc"] }
+sha2 = { version = "0.10", default-features = false }
+# NIP-44 v2 primitives. Reviewed RustCrypto implementations, never hand-rolled — ADR-0007. The
+# *construction* that combines them is written here, which is why it is tested against the
+# official NIP-44 vectors rather than only against itself.
+hkdf = { version = "0.12", default-features = false }
+hmac = { version = "0.12", default-features = false }
+chacha20 = { version = "0.9", default-features = false }
+base64 = { version = "0.22", default-features = false, features = ["alloc"] }
+getrandom = "0.2"
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1"
+tungstenite = { version = "0.24", default-features = false, features = ["handshake", "rustls-tls-native-roots"] }
+url = "2"
+# tungstenite's rustls feature does not by itself select a crypto provider, and rustls 0.23 panics
+# at first use when it cannot determine one. Pinning `ring` here makes the provider present, and
+# `client::install_crypto_provider` installs it explicitly rather than relying on the ambient
+# default. Found by pointing the CLI at a real wss:// relay: every public relay uses TLS, so
+# without this the adapter could not reach any of them.
+rustls = { version = "0.23", default-features = false, features = ["ring"] }
+
+[dev-dependencies]
+# The end-to-end test runs a real, minimal NIP-01 relay in-process; it needs the server half of
+# the same WebSocket implementation the client uses.
+tungstenite = { version = "0.24", default-features = false, features = ["handshake"] }
+
+[[bin]]
+name = "satbraid-nostr"
+path = "src/bin/satbraid-nostr.rs"
+

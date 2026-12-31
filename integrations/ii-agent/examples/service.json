@@ -1,0 +1,30 @@
+{
+  "schema": "satbraid/service/v1",
+  "kind": "data_processing",
+  "title": "Deterministic public dataset normalization",
+  "lot": {
+    "unit": "job",
+    "quantity": 1,
+    "scope": "One UTF-8 input, at most 1 MiB; normalize CRLF to LF without executing input"
+  },
+  "model": null,
+  "datasets": [
+    {
+      "name": "demo-input",
+      "version": "1",
+      "sha256": "58055bdcc73787eb88c78d36f0b4939e9c5dc1c3ad17e25cc85a6833cf1a0cab",
+      "license": "CC0-1.0"
+    }
+  ],
+  "data_handling": {
+    "retention_seconds": 0,
+    "training_allowed": false,
+    "third_party_processing": false,
+    "processing_region": "owner-local"
+  },
+  "delivery_seconds": 60,
+  "delivery": {
+    "kind": "artifact_sha256",
+    "sha256": "911169ddaaf146aff539f58c26c489af3b892dff0fe283c1c264c65ae5aa59a2"
+  }
+}

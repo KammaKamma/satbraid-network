@@ -1,0 +1,125 @@
+/*
+ * SatBraid Desktop design tokens — "Forest Mist" (light) / "Deep Forest" (dark).
+ *
+ * Status: SPECIFICATION, not yet consumed by any UI — no Tauri/webview frontend exists in this
+ * repo yet (see adapters/desktop/design/README.md and adapters/desktop/src/lib.rs's module docs:
+ * this crate is the capability engine + IPC skeleton only). This file is here so the first actual
+ * UI implementation wires against a settled token set instead of re-deriving one from prose.
+ *
+ * Conventions:
+ * - Only semantic tokens are defined here (surface.*, text.*, border.*, accent.*, semantic.*,
+ *   radius.*) — never a raw hex value referenced directly by a component. A component asks for
+ *   `var(--surface-panel)`, never `#1A251E`.
+ * - Light values live on `:root`. Dark values override the same variable names under
+ *   `[data-theme="dark"]` (explicit user choice) and under `prefers-color-scheme: dark` (system
+ *   default) — both paths must stay in sync; see the two blocks below.
+ */
+
+:root {
+  /* surface */
+  --surface-background: #F3F6F1;
+  --surface-background-secondary: #E9EFE8;
+  --surface-panel: #FAFCF9;
+  --surface-elevated: #FFFFFF;
+  --surface-subtle: #EEF3EC;
+  --surface-hover: #EEF3EC;
+  --surface-selected: #D5E6D8;
+
+  /* text */
+  --text-primary: #1B261E;
+  --text-secondary: #647267;
+  --text-muted: #89968C;
+
+  /* border */
+  --border-default: #CCD8CD;
+  --border-subtle: #DCE4DC;
+
+  /* accent (primary = forest green) */
+  --accent-primary: #39734D;
+  --accent-hover: #2F6542;
+  --accent-soft: #DCEADD;
+  --accent-focus-ring: #4C9463;
+
+  /* green-family hierarchy (§7 of the UI brief) — distinct roles, not one global green */
+  --green-forest: #2F6542;   /* navigation / large structural surfaces */
+  --green-moss: #39734D;     /* normal active elements (= accent-primary) */
+  --green-fern: #5FA875;     /* agent/runtime activity */
+  --green-sage: #89968C;     /* passive informational surfaces */
+  --green-pine: #2F4A3B;     /* security/policy-related surfaces */
+
+  /* semantic (never green-only for "success" — this base identity is already green) */
+  --semantic-local: #5FA875;
+  --semantic-cloud: #6E94AA;
+  --semantic-marketplace: #8979A7;
+  --semantic-economic: #C6A15B;
+  --semantic-warning: #D4A956;
+  --semantic-danger: #D46666;
+  --semantic-info: #68A0B7;
+
+  /* shape */
+  --radius-control: 6px;
+  --radius-panel: 8px;
+  --radius-dialog: 12px;
+
+  /* typography */
+  --font-ui: "Inter", "Geist", "IBM Plex Sans", system-ui, sans-serif;
+  --font-mono: "Geist Mono", "JetBrains Mono", "IBM Plex Mono", ui-monospace, monospace;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --surface-background: #101713;
+    --surface-background-secondary: #151F19;
+    --surface-panel: #1A251E;
+    --surface-elevated: #202D25;
+    --surface-subtle: #26352D;
+    --surface-hover: #253229;
+    --surface-selected: #284633;
+
+    --text-primary: #E6EEE8;
+    --text-secondary: #9EADA2;
+    --text-muted: #74827A;
+
+    --border-default: #304138;
+    --border-subtle: #26352D;
+
+    --accent-primary: #5FA875;
+    --accent-hover: #70BC86;
+    --accent-soft: #243B2C;
+    --accent-focus-ring: #70BC86;
+
+    --green-forest: #263A2F;
+    --green-moss: #5FA875;
+    --green-fern: #70BC86;
+    --green-sage: #74827A;
+    --green-pine: #1C2A22;
+  }
+}
+
+:root[data-theme="dark"] {
+  --surface-background: #101713;
+  --surface-background-secondary: #151F19;
+  --surface-panel: #1A251E;
+  --surface-elevated: #202D25;
+  --surface-subtle: #26352D;
+  --surface-hover: #253229;
+  --surface-selected: #284633;
+
+  --text-primary: #E6EEE8;
+  --text-secondary: #9EADA2;
+  --text-muted: #74827A;
+
+  --border-default: #304138;
+  --border-subtle: #26352D;
+
+  --accent-primary: #5FA875;
+  --accent-hover: #70BC86;
+  --accent-soft: #243B2C;
+  --accent-focus-ring: #70BC86;
+
+  --green-forest: #263A2F;
+  --green-moss: #5FA875;
+  --green-fern: #70BC86;
+  --green-sage: #74827A;
+  --green-pine: #1C2A22;
+}

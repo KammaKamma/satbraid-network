@@ -1,0 +1,25 @@
+# RuntimeClasses the built-in k8s-* profiles request by name. Each requires the matching handler
+# to be installed and registered with containerd/CRI-O on the nodes; a RuntimeClass alone does
+# nothing. A pod naming a class with no handler fails to start (it does not fall back to runc).
+apiVersion: node.k8s.io/v1
+kind: RuntimeClass
+metadata: { name: runsc }
+handler: runsc
+---
+apiVersion: node.k8s.io/v1
+kind: RuntimeClass
+metadata: { name: kata }
+handler: kata
+overhead:
+  podFixed: { cpu: 250m, memory: 160Mi }
+scheduling:
+  nodeSelector: { katacontainers.io/kata-runtime: "true" }
+---
+apiVersion: node.k8s.io/v1
+kind: RuntimeClass
+metadata: { name: kata-fc }
+handler: kata-fc
+overhead:
+  podFixed: { cpu: 250m, memory: 130Mi }
+scheduling:
+  nodeSelector: { katacontainers.io/kata-runtime: "true" }

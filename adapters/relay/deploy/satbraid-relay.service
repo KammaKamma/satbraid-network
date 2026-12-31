@@ -1,0 +1,91 @@
+### satbraid-relay — systemd unit
+###
+### For an operator running a relay directly on a Linux host rather than in a container.
+###
+### Install:
+###   sudo useradd --system --no-create-home --shell /usr/sbin/nologin satbraid
+###   sudo install -m 0755 target/release/satbraid-relay /usr/local/bin/satbraid-relay
+###   sudo install -d -o satbraid -g satbraid /var/lib/satbraid-relay
+###   sudo install -m 0644 adapters/relay/deploy/satbraid-relay.service \
+###        /etc/systemd/system/satbraid-relay.service
+###   sudo systemctl daemon-reload && sudo systemctl enable --now satbraid-relay
+###
+### Read the startup log once before trusting this file:
+###   journalctl -u satbraid-relay -n 40
+### The relay prints the posture in force and which value came from the profile and which from
+### this unit. That log, not this file, is what is actually running.
+###
+### This unit does not enable itself. Installing it is a decision; `systemctl enable` is a second
+### one. Nothing in the relay makes a process start on its own or decide its own uptime.
+
+[Unit]
+Description=satbraid-relay — an optional, self-hostable Nostr relay
+Documentation=file:///usr/share/doc/satbraid-relay/README.md
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=satbraid
+Group=satbraid
+ExecStart=/usr/local/bin/satbraid-relay
+
+# The posture. `public-hardened` binds 0.0.0.0 and is the only shipped profile meant for
+# strangers — read docs/quickstart/relay.md § "Exposing it to the network" before using it.
+# Swap to `local-persistent` if this relay is only for services on this host.
+#
+# This process speaks plain WebSocket and has no TLS of its own. Terminate TLS in front of it.
+Environment=SATBRAID_RELAY_PROFILE=public-hardened
+Environment=SATBRAID_RELAY_STORE=/var/lib/satbraid-relay/events.json
+
+# Narrow what it carries. Only ever narrows; the per-client bounds are compiled in and cannot be
+# reached from here. Remove to carry everything the profile allows.
+Environment=SATBRAID_RELAY_PLUGINS=kind-allowlist=30402,31987,31988;query-narrowing=100
+
+# Periodic metrics into the journal.
+Environment=SATBRAID_RELAY_STATS_INTERVAL=300
+
+# A configuration error is fatal by design — an unknown profile, a capacity above the compiled
+# ceiling, an unknown plugin. Restart on-failure so a transient fault recovers, but note that a
+# genuinely bad configuration will restart-loop rather than come up wrong. That is the intended
+# behaviour: a relay running three of the four restrictions you asked for looks like it worked.
+# If it loops, read the journal and fix the configuration; do not remove the setting that failed.
+Restart=on-failure
+RestartSec=5s
+
+# --- hardening -----------------------------------------------------------------------------
+# This is the most network-exposed process in the project. It needs one directory and one socket.
+NoNewPrivileges=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectSystem=strict
+ProtectHome=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+ProtectProc=invisible
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+RestrictAddressFamilies=AF_INET AF_INET6
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallFilter=~@privileged @resources @obsolete
+
+# The one writable path.
+StateDirectory=satbraid-relay
+ReadWritePaths=/var/lib/satbraid-relay
+
+# Bound the host cost independently of the relay's own capacity limits. These are the operator's
+# backstop: the relay's ceilings bound what it will do, these bound what it can do.
+LimitNOFILE=4096
+MemoryMax=512M
+TasksMax=1536
+
+[Install]
+WantedBy=multi-user.target

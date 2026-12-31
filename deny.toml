@@ -1,0 +1,48 @@
+# cargo-deny configuration.
+#
+# Enforces the license and dependency policy already decided in
+# docs/ADR/0007-dependency-and-license-policy.md and recorded in THIRD_PARTY_NOTICES.md. This file
+# does not make a new policy decision — it encodes the one already made, so it cannot silently
+# drift from THIRD_PARTY_NOTICES.md's table.
+
+[graph]
+all-features = true
+
+[advisories]
+version = 2
+yanked = "deny"
+ignore = [
+    # crypto-bigint 0.5, through k256 0.13. The fix is only in 0.7, which needs k256 0.14: a rewrite of
+    # every signing call. Known open item, see docs/ROADMAP.md.
+    { id = "RUSTSEC-2026-0387", reason = "no compatible fix; tracked in docs/ROADMAP.md" },
+]
+
+[licenses]
+version = 2
+# Apache-2.0-compatible and safe for proprietary downstream integration, per ADR-0007. Unicode-3.0
+# is included because `unicode-ident` carries a conjunctive `AND Unicode-3.0` term alongside its
+# MIT/Apache-2.0 choice (THIRD_PARTY_NOTICES.md's own note) — it is permissive, attribution-only.
+allow = [
+    "MIT",
+    "Apache-2.0",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "ISC",
+    "Unicode-3.0",
+]
+confidence-threshold = 0.8
+
+[bans]
+# Multiple versions of a transitive dependency (e.g. `syn` 2.x and 3.x per THIRD_PARTY_NOTICES.md)
+# are noted, not treated as a policy violation on their own.
+multiple-versions = "warn"
+wildcards = "deny"
+# Every path dependency in this workspace is an in-repo crate (e.g. `satbraid-protocol = { path =
+# "../protocol" }`) with no version requirement — that is a wildcard by cargo-deny's definition but
+# not the supply-chain risk `wildcards = "deny"` exists to catch (an unpinned *registry*
+# dependency). Registry dependencies still hit the ban above.
+allow-wildcard-paths = true
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"

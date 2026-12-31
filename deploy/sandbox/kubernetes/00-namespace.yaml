@@ -1,0 +1,31 @@
+# Namespace for SatBraid sandbox pods. Pod Security "restricted" is enforced by the API server, so
+# a pod that asks for more than SatBraid's own spec does is refused even if the client is buggy.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: satbraid-sandbox
+  labels:
+    pod-security.kubernetes.io/enforce: restricted
+    pod-security.kubernetes.io/enforce-version: latest
+---
+# Bounds the whole namespace: a runaway loop cannot fan out past this.
+apiVersion: v1
+kind: ResourceQuota
+metadata: { name: sandbox-quota, namespace: satbraid-sandbox }
+spec:
+  hard:
+    pods: "32"
+    requests.cpu: "16"
+    requests.memory: 32Gi
+    limits.cpu: "16"
+    limits.memory: 32Gi
+---
+apiVersion: v1
+kind: LimitRange
+metadata: { name: sandbox-limits, namespace: satbraid-sandbox }
+spec:
+  limits:
+    - type: Container
+      max: { cpu: "4", memory: 4Gi, ephemeral-storage: 1Gi }
+      default: { cpu: "1", memory: 512Mi, ephemeral-storage: 256Mi }
+      defaultRequest: { cpu: "1", memory: 512Mi }

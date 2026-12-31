@@ -1,0 +1,8 @@
+{
+  "_comment": "Merge into /etc/docker/daemon.json (Linux) after installing gVisor and/or Kata. Registers the runtime names the built-in docker-gvisor / docker-kata / docker-firecracker profiles use.",
+  "runtimes": {
+    "runsc":   { "path": "/usr/local/bin/runsc" },
+    "kata":    { "path": "/usr/bin/kata-runtime" },
+    "kata-fc": { "path": "/usr/bin/kata-runtime", "runtimeArgs": ["--config", "/opt/kata/share/defaults/kata-containers/configuration-fc.toml"] }
+  }
+}

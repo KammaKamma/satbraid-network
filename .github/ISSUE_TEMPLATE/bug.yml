@@ -1,0 +1,19 @@
+name: Bug report
+description: Something behaves differently from what the documentation says.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: "**Security problem?** Do not file it here. Use *Security → Report a vulnerability*. Never paste keys, seeds or invoices."
+  - type: textarea
+    id: what
+    attributes: { label: "What happened, and what did you expect?" }
+    validations: { required: true }
+  - type: textarea
+    id: steps
+    attributes: { label: "Commands to reproduce it" }
+    validations: { required: true }
+  - type: input
+    id: version
+    attributes: { label: "Version and system", placeholder: "satbraid-relay --version, Ubuntu 24.04 x86_64" }
+    validations: { required: true }

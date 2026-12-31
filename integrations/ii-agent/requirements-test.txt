@@ -1,0 +1,9 @@
+# Same MCP client pinned by II-Agent at revision recorded in README.md. Test-only.
+fastmcp==2.10.6
+# Transport/schema versions from that revision's uv.lock (avoid incompatible MCP 2.x).
+mcp==1.12.4
+pydantic==2.11.7
+pydantic-settings==2.12.0
+starlette==0.46.2
+httpx==0.28.1
+anyio==4.12.1

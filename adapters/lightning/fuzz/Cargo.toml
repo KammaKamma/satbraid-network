@@ -1,0 +1,33 @@
+[workspace]
+
+[package]
+name = "satbraid-lightning-fuzz"
+version = "0.0.0"
+publish = false
+edition = "2021"
+
+[package.metadata]
+cargo-fuzz = true
+
+[dependencies]
+libfuzzer-sys = "0.4"
+k256 = { version = "0.13", default-features = false, features = ["schnorr", "std"] }
+
+[dependencies.satbraid-lightning]
+path = ".."
+
+[dependencies.satbraid-payments]
+path = "../../../crates/payments"
+
+[dependencies.satbraid-protocol]
+path = "../../../crates/protocol"
+
+[dependencies.satbraid-primitives]
+path = "../../../crates/primitives"
+
+[[bin]]
+name = "parse_invoice"
+path = "fuzz_targets/parse_invoice.rs"
+test = false
+doc = false
+bench = false

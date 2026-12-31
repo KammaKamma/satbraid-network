@@ -1,0 +1,23 @@
+[workspace]
+
+[package]
+name = "satbraid-kernel-host-fuzz"
+version = "0.0.0"
+publish = false
+edition = "2021"
+
+[package.metadata]
+cargo-fuzz = true
+
+[dependencies]
+libfuzzer-sys = "0.4"
+
+[dependencies.satbraid-kernel-host]
+path = ".."
+
+[[bin]]
+name = "decode_kernel_host"
+path = "fuzz_targets/decode_kernel_host.rs"
+test = false
+doc = false
+bench = false

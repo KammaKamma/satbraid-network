@@ -1,0 +1,41 @@
+[workspace]
+
+[package]
+name = "satbraid-risk-fuzz"
+version = "0.0.0"
+publish = false
+edition = "2021"
+
+[package.metadata]
+cargo-fuzz = true
+
+[dependencies]
+libfuzzer-sys = "0.4"
+arbitrary = { version = "1", features = ["derive"] }
+
+[dependencies.satbraid-risk]
+path = ".."
+
+[dependencies.satbraid-protocol]
+path = "../../protocol"
+
+[[bin]]
+name = "exposure_ops"
+path = "fuzz_targets/exposure_ops.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "budget_ops"
+path = "fuzz_targets/budget_ops.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "seller_exposure_ops"
+path = "fuzz_targets/seller_exposure_ops.rs"
+test = false
+doc = false
+bench = false

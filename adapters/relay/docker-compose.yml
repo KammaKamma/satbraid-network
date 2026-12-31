@@ -1,0 +1,79 @@
+# Example deployment of satbraid-relay for network contribution.
+#
+# This compose file enables operators to contribute discovery capacity to the SatBraid network
+# by running a relay on their own infrastructure. Per ADR-0034, operating relay infrastructure
+# is explicitly permitted and welcome as a positive contribution.
+#
+# Build and run from the repository root:
+#   docker compose -f adapters/relay/docker-compose.yml up -d --build
+#
+# Then point your own adapters/nostr config at ws://<this-host>:7447 (or behind your own TLS
+# terminator for wss://). See adapters/relay/README.md for operational guidance.
+#
+# Security note: The default configuration binds to loopback (127.0.0.1) for local testing.
+# For network exposure, change the port mapping to expose the relay appropriately and implement
+# proper security measures (TLS termination, firewall rules, etc.).
+services:
+  satbraid-relay:
+    build:
+      context: ../..
+      dockerfile: adapters/relay/Dockerfile
+    image: satbraid-relay:local
+    container_name: satbraid-relay
+    restart: unless-stopped
+
+    # Configuration. A named profile sets the whole posture; the variables after it are the
+    # container's own facts (bind inside the container, store on the mounted volume) and override
+    # the profile, because your environment always wins over a profile, variable by variable.
+    #
+    # `satbraid-relay` prints which value came from where at startup — read that log once after
+    # your first `up`, rather than assuming this file is what is in force.
+    environment:
+      - SATBRAID_RELAY_PROFILE=public-hardened
+      - SATBRAID_RELAY_BIND=0.0.0.0:7447
+      - SATBRAID_RELAY_STORE=/data/events.json
+      # Narrow what this relay carries. Only ever narrows: no plugin can raise a limit, and the
+      # per-client bounds are compiled in and unreachable from here. The kinds below are the ones
+      # SatBraid discovery uses; drop this line to carry everything the profile allows.
+      - SATBRAID_RELAY_PLUGINS=kind-allowlist=1059,10002,30402,31987,31988;query-narrowing=100
+      # Optional: Set a duration for short-lived deployments
+      # - SATBRAID_RELAY_DURATION=3600
+
+    # Port mapping: adjust host binding as needed for your deployment
+    # Default: loopback only for local testing
+    # For network exposure: "0.0.0.0:7447:7447" (implement additional security!)
+    ports:
+      - "127.0.0.1:7447:7447"
+
+    # Persistent storage for events
+    volumes:
+      - relay-data:/data
+
+    # Resource limits for production deployments
+    deploy:
+      resources:
+        limits:
+          cpus: '1.0'
+          memory: 512M
+        reservations:
+          cpus: '0.25'
+          memory: 128M
+
+    # Logging configuration for production monitoring
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+    # Health check for container orchestration
+    healthcheck:
+      test: ["CMD", "timeout", "5s", "bash", "-c", "cat < /dev/null > /dev/tcp/127.0.0.1/7447"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 5s
+
+volumes:
+  relay-data:
+    driver: local

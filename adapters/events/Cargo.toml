@@ -1,0 +1,25 @@
+[workspace]
+# Empty on purpose: this makes adapters/events its own workspace root, independent of the root
+# Cargo.toml workspace the kernel crates live in, and independent of any sibling adapter's
+# workspace. See adapters/mcp/Cargo.toml for the same pattern and its rationale.
+
+[package]
+name = "satbraid-events"
+description = "Local-first, append-only business event log for SatBraid adapters. Never published to Nostr or any other transport."
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.75"
+license = "Apache-2.0"
+publish = false
+
+# Deliberately not a member of the root workspace, nor of adapters/mcp's or adapters/dashboard's —
+# see docs/ARCHITECTURE.md's architecture freeze: the kernel workspace must never gain a
+# dependency edge (even dev/build) on an adapter, and one adapter's workspace should not silently
+# absorb another. Build and test this crate from adapters/events directly (`cargo test`,
+# `cargo clippy`, etc.), not via `cargo test --workspace` from the repository root.
+
+[dependencies]
+fd-lock = "4.0.4"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+thiserror = "1"

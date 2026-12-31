@@ -1,0 +1,10 @@
+target/
+**/target/
+.git/
+**/node_modules/
+.satbraid-lab/
+**/*.dev.json
+.env*
+.mcp.json
+**/secrets/
+**/wallets/

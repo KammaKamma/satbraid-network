@@ -1,0 +1,13 @@
+[package]
+name = "satbraid-verifier"
+description = "Verification of objectively reproducible outcomes."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+thiserror.workspace = true
+satbraid-protocol = { path = "../protocol" }
+satbraid-evidence = { path = "../evidence" }

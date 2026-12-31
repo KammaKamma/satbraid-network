@@ -1,0 +1,26 @@
+services:
+  relay:
+    build:
+      context: ../..
+      dockerfile: adapters/relay/Dockerfile
+    restart: unless-stopped
+    environment:
+      SATBRAID_RELAY_PROFILE: public-hardened
+      SATBRAID_RELAY_STORE: /data/events.json
+      SATBRAID_RELAY_PLUGINS: kind-allowlist=1059,10002,30402,31987,31988;query-narrowing=100
+    volumes:
+      - relay-data:/data
+
+  proxy:
+    image: caddy:2
+    restart: unless-stopped
+    command: caddy reverse-proxy --from ${RELAY_DOMAIN:?set RELAY_DOMAIN to your domain} --to relay:7447
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - proxy-data:/data
+
+volumes:
+  relay-data:
+  proxy-data:

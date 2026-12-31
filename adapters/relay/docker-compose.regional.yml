@@ -1,0 +1,87 @@
+version: '3.8'
+
+# WARNING — exposure: unlike deploy/docker-compose.yml and
+# adapters/relay/docker-compose.yml (loopback-only), this example binds 0.0.0.0 so that
+# distinct hosts can reach each other. Run it only on a trusted network or behind a
+# reverse proxy with TLS, and never expose the relay port to the open internet without
+# authentication in front: CLUSTER_PING-class traffic from any peer is processed.
+services:
+  relay-us-east:
+    build:
+      context: ../..
+      dockerfile: adapters/relay/Dockerfile
+    container_name: satbraid-relay-us-east
+    ports:
+      - "7447:7447"
+    environment:
+      - SATBRAID_RELAY_BIND=0.0.0.0:7447
+      - SATBRAID_RELAY_STORE=/data/events.json
+      - SATBRAID_RELAY_NODE_ID=node-us-east
+      - SATBRAID_RELAY_REGION=us-east
+      - SATBRAID_RELAY_CLUSTER_PEERS=relay-eu-central:7448,relay-ap-southeast:7449
+      - SATBRAID_RELAY_LOAD_STRATEGY=geographic
+      - SATBRAID_RELAY_GEO_ENABLE=true
+      - SATBRAID_RELAY_CDN_ENABLE=true
+    volumes:
+      - relay-us-east-data:/data
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD-SHELL", "nc -z 127.0.0.1 7447 || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+
+  relay-eu-central:
+    build:
+      context: ../..
+      dockerfile: adapters/relay/Dockerfile
+    container_name: satbraid-relay-eu-central
+    ports:
+      - "7448:7448"
+    environment:
+      - SATBRAID_RELAY_BIND=0.0.0.0:7448
+      - SATBRAID_RELAY_STORE=/data/events.json
+      - SATBRAID_RELAY_NODE_ID=node-eu-central
+      - SATBRAID_RELAY_REGION=eu-central
+      - SATBRAID_RELAY_CLUSTER_PEERS=relay-us-east:7447,relay-ap-southeast:7449
+      - SATBRAID_RELAY_LOAD_STRATEGY=geographic
+      - SATBRAID_RELAY_GEO_ENABLE=true
+      - SATBRAID_RELAY_CDN_ENABLE=true
+    volumes:
+      - relay-eu-central-data:/data
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD-SHELL", "nc -z 127.0.0.1 7448 || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+
+  relay-ap-southeast:
+    build:
+      context: ../..
+      dockerfile: adapters/relay/Dockerfile
+    container_name: satbraid-relay-ap-southeast
+    ports:
+      - "7449:7449"
+    environment:
+      - SATBRAID_RELAY_BIND=0.0.0.0:7449
+      - SATBRAID_RELAY_STORE=/data/events.json
+      - SATBRAID_RELAY_NODE_ID=node-ap-southeast
+      - SATBRAID_RELAY_REGION=ap-southeast
+      - SATBRAID_RELAY_CLUSTER_PEERS=relay-us-east:7447,relay-eu-central:7448
+      - SATBRAID_RELAY_LOAD_STRATEGY=geographic
+      - SATBRAID_RELAY_GEO_ENABLE=true
+      - SATBRAID_RELAY_CDN_ENABLE=true
+    volumes:
+      - relay-ap-southeast-data:/data
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD-SHELL", "nc -z 127.0.0.1 7449 || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+
+volumes:
+  relay-us-east-data:
+  relay-eu-central-data:
+  relay-ap-southeast-data:

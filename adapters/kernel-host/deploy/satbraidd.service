@@ -1,0 +1,84 @@
+### satbraidd — systemd unit
+###
+### The separate-process hardened payment host (ADR-0026). It holds the journal, the exposure
+### limits and the payment rail; the agent process does not. Nothing in this unit is a default —
+### every economic value lives in the configuration file, and satbraidd refuses to start if one is
+### missing rather than choosing for you.
+###
+### Install:
+###   sudo useradd --system --no-create-home --shell /usr/sbin/nologin satbraid
+###   sudo install -m 0755 target/release/satbraidd /usr/local/bin/satbraidd
+###   sudo install -d -m 0700 -o satbraid -g satbraid /var/lib/satbraid/state
+###   sudo install -d -m 0700 -o satbraid -g satbraid /var/lib/satbraid/anchors
+###   sudo install -d -m 0750 -o satbraid -g satbraid /etc/satbraid
+###   sudo install -m 0600 -o satbraid adapters/kernel-host/deploy/satbraidd.conf.example \
+###        /etc/satbraid/satbraidd.conf
+###   # then generate the transport capability the one authorized client will present:
+###   sudo sh -c 'head -c 32 /dev/urandom | od -An -tx1 | tr -d " \n" > /etc/satbraid/capability'
+###   sudo chown satbraid /etc/satbraid/capability && sudo chmod 0600 /etc/satbraid/capability
+###   sudo systemctl daemon-reload && sudo systemctl enable --now satbraidd
+###
+### Read the configuration, then the startup log. `satbraidd --check` validates without binding.
+###
+### Two things this unit deliberately does not do:
+###   - It does not put the anchor directory inside the state directory. An anchor that shares a
+###     rollback domain with the journal it anchors detects nothing; satbraidd refuses that layout.
+###   - It does not name a network. `network = mainnet` is refused by the daemon outright.
+
+[Unit]
+Description=satbraidd — SatBraid hardened payment host
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=satbraid
+Group=satbraid
+
+# --remove-stale-socket unlinks the socket only after proving nothing is listening on it, so a
+# daemon killed without running its destructor can restart. It never steals a live socket.
+ExecStartPre=/usr/local/bin/satbraidd --config /etc/satbraid/satbraidd.conf --check
+ExecStart=/usr/local/bin/satbraidd --config /etc/satbraid/satbraidd.conf --remove-stale-socket
+
+# A configuration error is fatal by design; a daemon running three of your four limits looks like
+# it worked. If it restart-loops, read the journal and fix the configuration.
+Restart=on-failure
+RestartSec=5s
+
+# --- hardening -----------------------------------------------------------------------------
+# This process holds the economic state. It needs two private directories and one local socket,
+# and (for `rail = cln`) the node's RPC socket. It has no business on the network itself.
+NoNewPrivileges=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectSystem=strict
+ProtectHome=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectHostname=yes
+ProtectProc=invisible
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+# AF_UNIX only: the host speaks to its client and (optionally) to a local Core Lightning socket.
+RestrictAddressFamilies=AF_UNIX
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallFilter=~@privileged @resources @obsolete
+
+# ProtectClock is deliberately NOT set: it is about *setting* the clock, which this process never
+# does. Reading it is the trusted-time source's job, and the trusted-time anchor refuses a clock
+# that moved backwards across a restart regardless of who moved it.
+
+ReadWritePaths=/var/lib/satbraid/state /var/lib/satbraid/anchors
+
+LimitNOFILE=256
+MemoryMax=512M
+TasksMax=64
+
+[Install]
+WantedBy=multi-user.target

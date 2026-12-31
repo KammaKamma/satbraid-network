@@ -1,0 +1,72 @@
+# Rust
+/target/
+adapters/*/target/
+adapters/**/target/
+adapters/**/gen/
+adapters/**/node_modules/
+**/*.rs.bk
+*.pdb
+
+# Local MCP client config: paths are machine-specific (absolute command path, local store file
+# location) and never belong in the repo. Commit .mcp.json.example instead; see
+# adapters/mcp/README.md for how to turn it into a working local .mcp.json.
+/.mcp.json
+adapters/mcp/*.dev.json
+
+# Local Cargo config may pin private registries or credentials
+.cargo/config.toml
+.cargo/credentials
+.cargo/credentials.toml
+
+# Secrets and local economic state -- never commit
+*.pem
+*.key
+*.mnemonic
+*.seed
+*.macaroon
+.env
+.env.*
+!.env.example
+secrets/
+wallets/
+*.wallet
+data/
+state/
+*.sqlite
+*.sqlite3
+*.db
+
+# Lightning / Bitcoin node local artifacts
+.lnd/
+.clightning/
+regtest/
+signet/
+
+# Editors / OS
+.idea/
+.vscode/
+*.swp
+.DS_Store
+Thumbs.db
+
+# Node (future SDKs / UI)
+node_modules/
+dist/
+# adapters/desktop/ui/dist is hand-written placeholder source, not a build output, until a real
+# frontend build step exists there — tracked deliberately.
+!adapters/desktop/ui/dist/
+!adapters/desktop/ui/dist/**
+
+# Python (future SDK)
+__pycache__/
+*.py[cod]
+.venv/
+/.satbraid-lab/
+
+# scripts/ci-local.sh writes its inner script at the repo root so the container mount can
+# see it; the trap removes it, but an interrupted run leaves one behind.
+/.ci-local-inner.*.sh
+
+# local tool config (machine-specific paths)
+.codex/
+/dist-release/

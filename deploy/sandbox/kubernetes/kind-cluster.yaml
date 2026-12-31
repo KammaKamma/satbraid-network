@@ -1,0 +1,7 @@
+# Throwaway local cluster for trying the k8s-* profiles:  kind create cluster --config this-file
+# Default CNI here does not enforce NetworkPolicy and has no gVisor/Kata: the profiles will START
+# (RuntimeClass permitting) but the isolation claims are NOT real on this cluster. Development only.
+kind: Cluster
+apiVersion: kind.x-k8s.io/v1alpha4
+nodes:
+  - role: control-plane

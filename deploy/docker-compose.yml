@@ -1,0 +1,69 @@
+# A self-hosted "one operator, one machine" SatBraid stack: your own relay for discovery, your
+# own dashboard to watch your own agent's activity, and your own MCP server an agent tool spawns
+# on demand. Every piece here is optional infrastructure an operator chooses to run — see each
+# adapter's own README ("What it is not, and must never become") for why none of this may ever
+# become something the protocol assumes exists. This file wires already-existing, independently
+# self-hostable images together for convenience; it introduces no new component.
+#
+# Build and start the long-running services (relay + dashboard) from the repository root:
+#
+#   docker compose -f deploy/docker-compose.yml up -d --build
+#
+# Then point your agent's own tooling at them:
+#   - adapters/nostr config: SATBRAID_NOSTR_RELAYS=ws://<this-host>:7447
+#   - your MCP client's server command: see the satbraid-mcp service below (run, not up)
+#   - open http://<this-host>:4477 for the dashboard (loopback-only unless you publish the port
+#     more broadly — see adapters/dashboard/README.md's container section before doing that)
+#
+# satbraid-mcp is deliberately not part of `up`: it speaks MCP over stdio, so an MCP client (or
+# you, for a quick manual check) runs it on demand with `docker compose -f deploy/docker-compose.yml
+# run --rm satbraid-mcp`, not as a background daemon.
+services:
+  satbraid-relay:
+    build:
+      context: ..
+      dockerfile: adapters/relay/Dockerfile
+    image: satbraid-relay:local
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:7447:7447"
+    volumes:
+      - relay-data:/data
+
+  satbraid-dashboard:
+    build:
+      context: ..
+      dockerfile: adapters/dashboard/Dockerfile
+    image: satbraid-dashboard:local
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:4477:4477"
+    environment:
+      - SATBRAID_DASHBOARD_TOKEN=${SATBRAID_DASHBOARD_TOKEN:?set SATBRAID_DASHBOARD_TOKEN to a high-entropy secret}
+    volumes:
+      - events-data:/data
+
+  satbraid-mcp:
+    build:
+      context: ..
+      dockerfile: adapters/mcp/Dockerfile
+    image: satbraid-mcp:local
+    stdin_open: true
+    tty: false
+    environment:
+      # Shares the dashboard's own events volume so satbraid-dashboard can see this server's
+      # activity, and its own separate offer-index volume (never mixed with the events log — two
+      # different files with two different purposes, see adapters/events/README.md's "public vs.
+      # local" boundary).
+      - SATBRAID_EVENTS_LOG=/data/satbraid-events.jsonl
+      - SATBRAID_MCP_STORE=/mcp-store/offers.json
+    volumes:
+      - events-data:/data
+      - mcp-store:/mcp-store
+    profiles:
+      - manual
+
+volumes:
+  relay-data:
+  events-data:
+  mcp-store:

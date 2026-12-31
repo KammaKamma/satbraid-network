@@ -1,0 +1,244 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<title>SatBraid Desktop - Owner Approvals</title>
+<link rel="stylesheet" href="../design/tokens.css" />
+<style>
+  body {
+    margin: 0;
+    padding: 24px;
+    background: var(--surface-background, #101713);
+    color: var(--text-primary, #E6EEE8);
+    font-family: var(--font-ui, system-ui, sans-serif);
+  }
+  h1 {
+    font-size: 1.25rem;
+    margin-top: 0;
+    margin-bottom: 8px;
+    color: var(--accent-primary, #5FA875);
+  }
+  p.subtitle {
+    color: var(--text-secondary, #9EADA2);
+    font-size: 0.9rem;
+    margin-bottom: 24px;
+  }
+  .card {
+    background: var(--surface-panel, #1A251E);
+    border: 1px solid var(--border-default, #304138);
+    border-radius: var(--radius-panel, 8px);
+    padding: 16px;
+    margin-bottom: 20px;
+  }
+  .card h2 {
+    font-size: 1rem;
+    margin-top: 0;
+    margin-bottom: 12px;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+  }
+  button {
+    background: var(--accent-primary, #5FA875);
+    color: #fff;
+    border: none;
+    border-radius: var(--radius-control, 6px);
+    padding: 6px 14px;
+    font-family: inherit;
+    font-size: 0.85rem;
+    cursor: pointer;
+  }
+  button:hover {
+    background: var(--accent-hover, #70BC86);
+  }
+  button.deny {
+    background: var(--semantic-danger, #D46666);
+  }
+  button.deny:hover {
+    background: #e04848;
+  }
+  button.secondary {
+    background: var(--surface-subtle, #26352D);
+    color: var(--text-primary, #E6EEE8);
+    border: 1px solid var(--border-default, #304138);
+  }
+  button.secondary:hover {
+    background: var(--surface-hover, #253229);
+  }
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    margin-top: 8px;
+    font-size: 0.85rem;
+  }
+  th, td {
+    text-align: left;
+    padding: 10px 12px;
+    border-bottom: 1px solid var(--border-subtle, #26352D);
+  }
+  th {
+    color: var(--text-secondary, #9EADA2);
+    font-weight: 600;
+  }
+  .actions {
+    display: flex;
+    gap: 8px;
+  }
+  .empty-msg {
+    color: var(--text-muted, #74827A);
+    font-style: italic;
+    padding: 12px 0;
+  }
+  .form-row {
+    display: flex;
+    gap: 12px;
+    align-items: center;
+    margin-bottom: 12px;
+    flex-wrap: wrap;
+  }
+  label {
+    font-size: 0.85rem;
+    color: var(--text-secondary, #9EADA2);
+  }
+  input, select {
+    background: var(--surface-background, #101713);
+    color: var(--text-primary, #E6EEE8);
+    border: 1px solid var(--border-default, #304138);
+    border-radius: var(--radius-control, 6px);
+    padding: 6px 10px;
+    font-family: inherit;
+    font-size: 0.85rem;
+  }
+  #log {
+    white-space: pre-wrap;
+    font-family: var(--font-mono, monospace);
+    font-size: 0.8rem;
+    background: var(--surface-background, #101713);
+    border: 1px solid var(--border-subtle, #26352D);
+    padding: 12px;
+    border-radius: var(--radius-control, 6px);
+    margin-top: 8px;
+    max-height: 150px;
+    overflow-y: auto;
+  }
+</style>
+</head>
+<body>
+  <h1>SatBraid Desktop — Owner Approvals</h1>
+  <p class="subtitle">Capability Lease Control & Owner Approval Surface (ADR-0013)</p>
+
+  <div class="card">
+    <h2>
+      <span>Pending Capability Requests</span>
+      <button id="refresh" class="secondary">Refresh List</button>
+    </h2>
+    <div id="pending-container">
+      <p class="empty-msg">Loading pending requests...</p>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>Request New Capability (Dev / Agent Test)</h2>
+    <div class="form-row">
+      <label for="agent-id">Agent ID:</label>
+      <input type="text" id="agent-id" value="agent-1" />
+
+      <label for="ttl-secs">TTL (secs):</label>
+      <input type="number" id="ttl-secs" value="60" style="width: 80px;" />
+
+      <label for="approval-mode">Approval Mode:</label>
+      <select id="approval-mode">
+        <option value="AskOnce">AskOnce (Requires Approval)</option>
+        <option value="AllowedUnderPolicy">AllowedUnderPolicy (Pre-approved)</option>
+      </select>
+
+      <label for="cwd-prefix">Allowed cwd prefix (optional):</label>
+      <input type="text" id="cwd-prefix" placeholder="unrestricted if blank" style="width: 220px;" />
+
+      <button id="submit-grant">Submit Request</button>
+    </div>
+    <p class="subtitle" style="margin-bottom: 0;">
+      Leaving the cwd prefix blank grants an unrestricted lease, unchanged from before per-lease
+      scoping existed. A non-empty prefix is genuinely enforced by the daemon on every SPAWN — a
+      cwd outside it is refused, not just recorded.
+    </p>
+  </div>
+
+  <div class="card">
+    <h2>
+      <span>Tool Broker (MCP Servers)</span>
+      <button id="refresh-mcp" class="secondary">Refresh Catalog</button>
+    </h2>
+    <div id="mcp-catalog-container">
+      <p class="empty-msg">Loading catalog...</p>
+    </div>
+    <div class="form-row">
+      <label for="mcp-lease-id">Lease ID:</label>
+      <input type="number" id="mcp-lease-id" style="width: 80px;" />
+      <label for="mcp-cwd">Working Dir:</label>
+      <input type="text" id="mcp-cwd" value="." style="width: 160px;" />
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>Agent Gateway (External Harness)</h2>
+    <p class="subtitle" style="margin-bottom: 12px;">
+      Runs an external CLI-shaped agent harness (Claude Code, Codex) as one bounded subprocess.
+      Always Opaque-Worker fidelity: only exit status and captured stdout/stderr are ever visible.
+    </p>
+    <div class="form-row">
+      <label for="gateway-lease-id">Lease ID:</label>
+      <input type="number" id="gateway-lease-id" style="width: 80px;" />
+
+      <label for="gateway-cwd">Working Dir:</label>
+      <input type="text" id="gateway-cwd" value="." style="width: 160px;" />
+
+      <label for="gateway-harness">Harness:</label>
+      <select id="gateway-harness">
+        <option value="claude-code">claude-code</option>
+        <option value="codex">codex</option>
+      </select>
+    </div>
+    <div class="form-row">
+      <label for="gateway-objective">Objective:</label>
+      <input type="text" id="gateway-objective" placeholder="what should the harness do?" style="width: 320px;" />
+      <button id="gateway-run">Run</button>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>Sandbox Control (Lease-Scoped)</h2>
+    <div class="form-row">
+      <label for="sandbox-lease-id">Lease ID:</label>
+      <input type="number" id="sandbox-lease-id" style="width: 80px;" />
+
+      <label for="sandbox-cwd">Working Dir:</label>
+      <input type="text" id="sandbox-cwd" value="." style="width: 160px;" />
+
+      <label for="sandbox-program">Program:</label>
+      <input type="text" id="sandbox-program" value="cmd" style="width: 100px;" />
+
+      <label for="sandbox-args">Args:</label>
+      <input type="text" id="sandbox-args" value="/C echo hello" style="width: 200px;" />
+
+      <button id="sandbox-spawn">Spawn</button>
+    </div>
+    <div class="form-row">
+      <label for="revoke-lease-id">Lease ID to Revoke:</label>
+      <input type="number" id="revoke-lease-id" style="width: 80px;" />
+      <button class="deny" id="sandbox-revoke">Revoke Lease</button>
+      <button class="deny" id="sandbox-kill-all">Kill All Sandboxes</button>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>
+      <span>Daemon Response Log</span>
+      <button id="clear-log" class="secondary" style="font-size: 0.75rem; padding: 4px 8px;">Clear</button>
+    </h2>
+    <div id="log">Ready.</div>
+  </div>
+
+  <script src="app.js"></script>
+</body>
+</html>

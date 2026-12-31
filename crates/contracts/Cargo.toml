@@ -1,0 +1,18 @@
+[package]
+name = "satbraid-contracts"
+description = "Economic contract state machine."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+thiserror.workspace = true
+satbraid-protocol = { path = "../protocol" }
+
+[dev-dependencies]
+proptest.workspace = true
+# Test-only: signs fixtures to produce real signatures for verify_event_signature's tests to
+# check against. Signing never appears in non-test code in this crate — see encoding.rs's docs.
+k256.workspace = true

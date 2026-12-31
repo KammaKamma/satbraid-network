@@ -1,0 +1,31 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/primitives",
+    "crates/protocol",
+    "crates/contracts",
+    "crates/risk",
+    "crates/wallet-policy",
+    "crates/payments",
+    "crates/evidence",
+    "crates/verifier",
+    "crates/market",
+    "crates/core",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.75"
+license = "Apache-2.0"
+repository = "https://github.com/KammaKamma/satbraid-network"
+publish = false
+
+[workspace.dependencies]
+thiserror = "1"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+proptest = "1"
+sha2 = "0.10"
+fs2 = "0.4.3"
+k256 = { version = "0.13", default-features = false, features = ["schnorr", "std"] }

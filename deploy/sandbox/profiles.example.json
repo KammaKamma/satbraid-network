@@ -1,0 +1,40 @@
+{
+  "profiles": [
+    {
+      "name": "lab-gvisor-broker",
+      "description": "Docker + gVisor, egress only via the 'sb-broker' network, digest-pinned image",
+      "level": "UntrustedAgent",
+      "spec": {
+        "engine": "docker",
+        "isolation": "gvisor",
+        "image": "registry.example/agent-base@sha256:0000000000000000000000000000000000000000000000000000000000000000",
+        "workdir": "/workspace",
+        "memory": "2g",
+        "cpus": "2",
+        "pids_limit": 256,
+        "user": "10001",
+        "network": { "named": "sb-broker" },
+        "pull": "never",
+        "timeout_secs": 900
+      }
+    },
+    {
+      "name": "cluster-sim-firecracker",
+      "description": "Kubernetes, Kata+Firecracker micro-VMs on context 'lab', 8 GiB",
+      "level": "HighRisk",
+      "spec": {
+        "engine": "kubernetes",
+        "isolation": "kata-firecracker",
+        "image": "registry.example/sim@sha256:0000000000000000000000000000000000000000000000000000000000000000",
+        "workdir": "/sim",
+        "memory": "8g",
+        "cpus": "4",
+        "user": "10001",
+        "network": "none",
+        "pull": "always",
+        "timeout_secs": 7200,
+        "kube": { "namespace": "satbraid-sandbox", "context": "lab" }
+      }
+    }
+  ]
+}

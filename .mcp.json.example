@@ -1,0 +1,13 @@
+{
+  "mcpServers": {
+    "satbraid-market": {
+      "command": "/absolute/path/to/satbraid-network/adapters/mcp/target/release/satbraid-mcp",
+      "env": {
+        "SATBRAID_MCP_STORE": "/absolute/path/to/satbraid-network/adapters/mcp/satbraid-market.dev.json"
+      }
+    },
+    "satbraid-desktop": {
+      "command": "/absolute/path/to/satbraid-network/adapters/desktop/target/release/satbraid-desktop-mcp"
+    }
+  }
+}

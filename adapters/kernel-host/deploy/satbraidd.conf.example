@@ -1,0 +1,91 @@
+# satbraidd configuration — every economic value is required; nothing here has a default.
+#
+# Validate without starting:  satbraidd --config /etc/satbraid/satbraidd.conf --check
+#
+# An unknown key is refused rather than ignored (a typo in a limit name would otherwise silently
+# apply the wrong policy), and a duplicated key is refused rather than last-one-wins.
+
+# --- paths -----------------------------------------------------------------------------------
+# Private (0700) directory holding the kernel journal and the local socket.
+state_dir = /var/lib/satbraid/state
+
+# Private directory holding the rollback and trusted-time anchors. It MUST NOT be inside
+# state_dir, and state_dir must not be inside it: an anchor in the same rollback domain as the
+# journal it anchors detects nothing. satbraidd refuses that layout rather than warning about it.
+#
+# Back up state_dir and anchor_dir together or not at all. Restoring one without the other is
+# exactly the situation the anchor exists to catch, and it will refuse to start.
+anchor_dir = /var/lib/satbraid/anchors
+
+# 64 hex characters (32 bytes), mode 0600. The one authorized client presents this value; it is
+# transport authentication only and is never economic authority.
+#   head -c 32 /dev/urandom | od -An -tx1 | tr -d ' \n' > /etc/satbraid/capability
+capability_file = /etc/satbraid/capability
+
+# The single local UID allowed to connect. Peer credentials are checked by the kernel, not claimed
+# by the client.
+allowed_peer_uid = 1000
+
+# --- network and rail ------------------------------------------------------------------------
+# regtest | signet | testnet. `mainnet` is refused: P3-3's deployment gate is not satisfied and no
+# mainnet code path exists.
+network = regtest
+
+# Pinned into every invoice this deployment will accept: the validator compares SHA-256 of this
+# string against the invoice's description. With `rail = cln` the invoice must carry the
+# description as PLAINTEXT, not as a description hash — CLN's `xpay` has no parameter to carry the
+# plaintext, so the executor refuses hashed-description invoices before making any RPC call.
+invoice_description = SatBraid milestone settlement
+
+# none | cln
+#   none — invoices are validated for real, every dispatch is refused as Uncertain, nothing is
+#          ever recorded as paid. The honest way to run the contract path without a node.
+#   cln  — dispatch through a locally owned Core Lightning node's RPC socket.
+rail = none
+
+# Required when rail = cln:
+# cln_socket = /run/lightning/lightning-rpc
+# cln_timeout_secs = 60      # bounds socket reads and writes
+# cln_retry_secs = 30        # CLN's own route-search window; must fit inside the timeout
+
+# --- limits ----------------------------------------------------------------------------------
+# All in millisatoshi. These are the numbers that bound what this agent can lose.
+# The maximum routing fee, ADDED ON TOP of the recipient amount — not a ceiling on the payment.
+# The kernel reserves `amount + max_fee_msat`, so a value sized like a payment ceiling reserves
+# about twice the exposure you meant. Size it like a fee.
+max_fee_msat = 5000
+max_single_payment_msat = 100000
+h_contract_msat = 200000                # exposure ceiling per contract
+h_counterparty_msat = 300000            # per counterparty key — NOT a Sybil defence
+h_global_msat = 400000                  # the limit that actually caps total loss
+h_daily_msat = 500000
+human_approval_threshold_msat = 90000   # above this, a reservation needs a signed human approval
+
+# How long a wallet authorization stays usable, in seconds.
+authorization_lifetime_secs = 60
+
+# --- optional ----------------------------------------------------------------------------------
+# The sole BIP-340 x-only public key trusted for above-threshold approvals, 64 hex characters.
+# human_approver = 0000...
+
+# Seller-side work limits (ADR-0036). All three or none: two of three would leave one dimension
+# unbounded.
+# seller_max_unpaid_per_contract_msat = 50000
+# seller_max_unpaid_per_counterparty_msat = 100000
+# seller_max_unpaid_global_msat = 200000
+
+# Owner-controlled operating budget (ADR-0054). All five keys or none.
+#
+# This is accounting, not custody: `budget_endowed_msat` records what the owner *attributes* to
+# this ledger, and satbraidd never verifies that a wallet holds it. The endowment is written into
+# the journal at first start and is immutable afterwards — changing these lines later makes
+# satbraidd refuse to start rather than quietly re-endow the ledger.
+#
+# Allocations move with owner-signed commands over the local socket, never from the config file
+# and never from an agent. budget_owner is the only key those commands may carry.
+#
+# budget_ledger_id = 0000...        # 64 hex characters, host-generated once, nonzero
+# budget_owner = 0000...            # 64 hex characters, BIP-340 x-only, separate from any agent
+# budget_root = 0000...             # the root operating identity all children draw from
+# budget_endowed_msat = 1000000
+# budget_layout = shared_wallet     # or per_agent_wallet; identical enforcement either way

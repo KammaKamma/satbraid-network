@@ -1,0 +1,27 @@
+# Default deny, both directions, for every pod in the namespace. This is what makes the
+# `satbraid.io/network=none` label true: SatBraid only *labels* the pod, this enforces it.
+# Requires a CNI that implements NetworkPolicy (Calico, Cilium, ...). kindnet does NOT.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: { name: default-deny, namespace: satbraid-sandbox }
+spec:
+  podSelector: {}
+  policyTypes: [Ingress, Egress]
+---
+# Brokered egress: pods labelled network=broker may reach ONLY the egress broker, and DNS.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: { name: allow-broker-only, namespace: satbraid-sandbox }
+spec:
+  podSelector:
+    matchLabels: { satbraid.io/network: broker }
+  policyTypes: [Egress]
+  egress:
+    - to:
+        - podSelector:
+            matchLabels: { app: satbraid-egress-broker }
+    - to:
+        - namespaceSelector:
+            matchLabels: { kubernetes.io/metadata.name: kube-system }
+      ports:
+        - { protocol: UDP, port: 53 }

@@ -1,0 +1,46 @@
+[workspace]
+# Empty on purpose: this makes adapters/mcp its own workspace root, independent of the root
+# Cargo.toml workspace the kernel crates live in. See the comment below.
+
+[package]
+name = "satbraid-mcp"
+description = "MCP adapter exposing SatBraid market discovery to MCP-speaking agent tools."
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.75"
+license = "Apache-2.0"
+publish = false
+
+# Deliberately not a member of the root workspace — see ../README.md and
+# docs/ARCHITECTURE.md's architecture freeze: an adapter may depend on the kernel, but the
+# kernel workspace must never gain a dependency edge (even a dev/build one) on an adapter.
+# Build and test this crate from adapters/mcp directly (`cargo test`, `cargo clippy`, etc.),
+# not via `cargo test --workspace` from the repository root.
+
+[dependencies]
+satbraid-market = { path = "../../crates/market" }
+satbraid-protocol = { path = "../../crates/protocol" }
+satbraid-events = { path = "../events" }
+satbraid-nostr = { path = "../nostr" }
+# P1-6: contract and payment tools speak to `satbraidd` through its own client type. An adapter
+# may depend inward and on another adapter; the kernel workspace still gains no edge on either.
+satbraid-contracts = { path = "../../crates/contracts" }
+satbraid-payments = { path = "../../crates/payments" }
+satbraid-kernel-host = { path = "../kernel-host" }
+# P2-3: `crates/verifier` had two working verifiers and no caller anywhere. A verifier party
+# computes its verdict here, locally, and submits it as an ordinary event — `crates/contracts`
+# still has no edge on `crates/verifier`, exactly as ADR-0011 specified.
+satbraid-verifier = { path = "../../crates/verifier" }
+satbraid-evidence = { path = "../../crates/evidence" }
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1"
+fd-lock = "4.0.4"
+
+[dev-dependencies]
+# One real in-process relay for tests/negotiation_e2e.rs's round-trip test — same reasoning and
+# same minimal usage as adapters/nostr/Cargo.toml's own dev-dependency on this.
+tungstenite = { version = "0.24", default-features = false, features = ["handshake"] }
+
+[[bin]]
+name = "satbraid-mcp"
+path = "src/main.rs"

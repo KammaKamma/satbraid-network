@@ -1,0 +1,37 @@
+[workspace]
+
+[package]
+name = "satbraid-market-fuzz"
+version = "0.0.0"
+publish = false
+edition = "2021"
+
+[package.metadata]
+cargo-fuzz = true
+
+[dependencies]
+libfuzzer-sys = "0.4"
+
+[dependencies.satbraid-market]
+path = ".."
+
+[[bin]]
+name = "load_snapshot"
+path = "fuzz_targets/load_snapshot.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "service_profile"
+path = "fuzz_targets/service_profile.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "funding_goal"
+path = "fuzz_targets/funding_goal.rs"
+test = false
+doc = false
+bench = false

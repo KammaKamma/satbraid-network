@@ -1,0 +1,27 @@
+[workspace]
+# Empty on purpose, same pattern as every other adapters/* crate and adapters/desktop itself: this
+# keeps the UI shell's dependency tree (Tauri, a webview, a Node toolchain) fully isolated from the
+# root workspace and from adapters/desktop's own core crate build. See ADR-0013.
+
+[package]
+name = "satbraid-desktop-ui"
+description = "Tauri UI shell for SatBraid Desktop. Thin: every real decision (policy, sandbox, IPC) lives in satbraid-desktop; this crate only exposes it to a webview."
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.75"
+license = "Apache-2.0"
+publish = false
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+getrandom = "0.2"
+satbraid-desktop = { path = "../.." }
+
+[[bin]]
+name = "satbraid-desktop-ui"
+path = "src/main.rs"

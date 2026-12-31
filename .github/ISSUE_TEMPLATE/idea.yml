@@ -1,0 +1,20 @@
+name: Idea or missing piece
+description: Something SatBraid should be able to do.
+labels: [enhancement]
+body:
+  - type: textarea
+    id: need
+    attributes: { label: "What do you want to do that you cannot do today?" }
+    validations: { required: true }
+  - type: checkboxes
+    id: read
+    attributes:
+      label: Before posting
+      options:
+        - label: "It is not already in docs/ROADMAP.md or docs/security/REJECTED_MECHANISMS.md"
+  - type: checkboxes
+    id: build
+    attributes:
+      label: Building it
+      options:
+        - label: "I want to build this in a fork"

@@ -1,0 +1,12 @@
+[package]
+name = "satbraid-evidence"
+description = "Evidence classes and their type-level separation."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+thiserror.workspace = true
+satbraid-protocol = { path = "../protocol" }

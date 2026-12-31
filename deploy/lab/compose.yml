@@ -1,0 +1,100 @@
+name: satbraid-lab
+x-lab: &lab
+  image: satbraid-lab:local
+  build:
+    context: ../..
+    dockerfile: deploy/lab/Dockerfile
+  networks: [lab]
+  init: true
+  cap_drop: [ALL]
+  security_opt: [no-new-privileges:true]
+  pids_limit: 128
+  mem_limit: 768m
+  cpus: 2
+  read_only: true
+  tmpfs:
+    - /tmp
+    - /work:mode=1777
+services:
+  relay-a:
+    <<: *lab
+    command: [satbraid-relay]
+    environment:
+      SATBRAID_RELAY_BIND: 0.0.0.0:7447
+      SATBRAID_RELAY_STORE: /data/events.json
+    ports: ["127.0.0.1:17447:7447"]
+    volumes: [relay-a:/data]
+  relay-b:
+    <<: *lab
+    command: [satbraid-relay]
+    environment:
+      SATBRAID_RELAY_BIND: 0.0.0.0:7447
+      SATBRAID_RELAY_STORE: /data/events.json
+    ports: ["127.0.0.1:17448:7447"]
+    volumes: [relay-b:/data]
+  agent:
+    <<: *lab
+    user: "65534:65534"
+    command: [satbraid-mcp]
+    stdin_open: true
+    environment:
+      SATBRAID_NOSTR_RELAYS: ws://relay-a:7447,ws://relay-b:7447
+      SATBRAID_NOSTR_RELAY_DISCOVERY: "0"
+      SATBRAID_NOSTR_TIMEOUT_SECS: "2"
+      SATBRAID_MCP_STORE: /work/offers.json
+    profiles: [tools]
+  probe:
+    <<: *lab
+    user: "65534:65534"
+    command: [lab_probe]
+    stdin_open: true
+    profiles: [tools]
+  payment-tests:
+    <<: *lab
+    command: ["true"]
+    environment:
+      CARGO_NET_OFFLINE: "true"
+      SATBRAID_CLN_PAYER_RPC: /payer/regtest/lightning-rpc
+    volumes: [payer:/payer]
+    profiles: [payments]
+  bitcoin:
+    image: bitcoin/bitcoin:31.1
+    networks: [lab]
+    command:
+      - -regtest
+      - -server
+      - -txindex
+      - -fallbackfee=0.0002
+      - -rpcbind=0.0.0.0
+      - -rpcallowip=0.0.0.0/0
+      - -rpcuser=satbraid-lab
+      - -rpcpassword=disposable-regtest-only
+      - -datadir=/home/bitcoin/.bitcoin
+    volumes: [bitcoin:/home/bitcoin/.bitcoin]
+    profiles: [payments]
+  payer: &cln
+    image: elementsproject/lightningd:v26.06.7
+    networks: [lab]
+    command:
+      - --network=regtest
+      - --bitcoin-rpcconnect=bitcoin
+      - --bitcoin-rpcport=18443
+      - --bitcoin-rpcuser=satbraid-lab
+      - --bitcoin-rpcpassword=disposable-regtest-only
+      - --lightning-dir=/root/.lightning
+      - --addr=0.0.0.0:9735
+      - --alias=satbraid-lab
+    volumes: [payer:/root/.lightning]
+    profiles: [payments]
+  payee:
+    <<: *cln
+    volumes: [payee:/root/.lightning]
+networks:
+  lab:
+    internal: true
+volumes:
+  relay-a:
+  relay-b:
+  bitcoin:
+  payer:
+  payee:

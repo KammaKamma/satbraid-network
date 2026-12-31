@@ -1,0 +1,63 @@
+[workspace]
+
+[package]
+name = "satbraid-kernel-host"
+description = "Authenticated local IPC host for the hardened SatBraid payment kernel."
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.75"
+license = "Apache-2.0"
+publish = false
+
+[dependencies]
+satbraid-protocol = { path = "../../crates/protocol" }
+satbraid-contracts = { path = "../../crates/contracts" }
+satbraid-payments = { path = "../../crates/payments" }
+satbraid-core = { path = "../../crates/core" }
+satbraid-risk = { path = "../../crates/risk" }
+satbraid-wallet-policy = { path = "../../crates/wallet-policy" }
+# Normal (not dev) dependency since the `satbraidd` binary constructs a real payment rail through
+# it — P1-4's single config-driven construction site. Light: `lightning-invoice` plus `bitcoin`,
+# no build-time protoc and no edition-2024 floor, unlike `satbraid-breez`, which is why breez and
+# ark rails stay adapter-workspace-local for now (see docs/COMPLETION_PLAN.md P1-4).
+satbraid-lightning = { path = "../lightning" }
+fs2 = "0.4.3"
+sha2 = "0.10"
+thiserror = "1"
+
+[target.'cfg(target_os = "linux")'.dependencies]
+nix = { version = "=0.27.1", default-features = false, features = ["socket", "user"] }
+
+[[bin]]
+name = "satbraidd"
+path = "src/bin/satbraidd.rs"
+
+# The operator's client for a running satbraidd. Separate binary, not a satbraidd subcommand: a
+# GUI or script that needs budget or payment state runs this rather than linking a kernel crate
+# (adapters/desktop's kernel_edge test makes that edge a build failure, ADR-0053).
+[[bin]]
+name = "satbraidctl"
+path = "src/bin/satbraidctl.rs"
+
+[dev-dependencies]
+# Test-only: `tests/settlement_e2e.rs` speaks Core Lightning's JSON-RPC to exercise the real
+# `ClnRpcExecutor` without a node. The library target has no JSON dependency and gains none.
+serde_json = "1"
+base64ct = "=1.6.0"
+bitcoin = { version = "0.32.2", default-features = false, features = ["std", "secp-recovery"] }
+k256 = { version = "0.13", default-features = false, features = ["schnorr", "std"] }
+lightning-invoice = { version = "=0.34.1", features = ["std"] }
+sha2 = "0.10"
+zeroize = "=1.8.1"
+# Test-only: exercises satbraid-breez's real dispatch wiring (adapters/kernel-host/tests/
+# approved_breez_regtest.rs), the same pattern satbraid-lightning above already follows for CLN.
+# Pulls breez-sdk-spark's own dependency tree into this crate's *dev* build only (never the
+# library target, never the frozen kernel workspace) — see adapters/breez/README.md for the size
+# and shape of that tree. breez-sdk-spark itself declares rust-version = 1.88 (edition 2024),
+# higher than this crate's own declared 1.75 floor; that floor still holds for the library target,
+# but building *this test* needs a newer toolchain than 1.75 — same caveat satbraid-breez's own
+# manifest already documents for itself.
+satbraid-breez = { path = "../breez" }
+breez-sdk-spark = { git = "https://github.com/breez/spark-sdk", rev = "512453108958a7e31c870b30c8cc67d44fa3607b", features = [
+    "sqlite",
+] }

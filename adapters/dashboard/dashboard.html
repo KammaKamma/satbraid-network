@@ -1,0 +1,190 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>SatBraid Dashboard</title>
+<style>
+  :root { color-scheme: light dark; }
+  body { font-family: system-ui, sans-serif; margin: 0; padding: 1.5rem; background: #f6f7f9; color: #1a1a1a; }
+  h1 { font-size: 1.25rem; margin: 0 0 0.25rem; }
+  .sub { color: #666; font-size: 0.85rem; margin-bottom: 1.25rem; }
+  .row { display: flex; gap: 1rem; flex-wrap: wrap; margin-bottom: 1.5rem; }
+  .tile { background: #fff; border: 1px solid #ddd; border-radius: 6px; padding: 0.75rem 1rem; min-width: 140px; }
+  .tile .label { font-size: 0.75rem; color: #666; text-transform: uppercase; letter-spacing: 0.03em; }
+  .tile .value { font-size: 1.4rem; font-weight: 600; }
+  .value.profit-positive { color: #0a7a2a; }
+  .value.profit-negative { color: #b32d2d; }
+  section { background: #fff; border: 1px solid #ddd; border-radius: 6px; padding: 1rem; margin-bottom: 1.5rem; }
+  section h2 { font-size: 1rem; margin: 0 0 0.75rem; }
+  .agents { display: flex; gap: 0.75rem; flex-wrap: wrap; }
+  .agent-card { border: 1px solid #ddd; border-radius: 6px; padding: 0.6rem 0.8rem; min-width: 220px; font-size: 0.85rem; }
+  .agent-card .id { font-family: monospace; word-break: break-all; font-size: 0.75rem; color: #444; margin-bottom: 0.35rem; }
+  table { width: 100%; border-collapse: collapse; font-size: 0.85rem; }
+  th, td { text-align: left; padding: 0.35rem 0.5rem; border-bottom: 1px solid #eee; }
+  th { color: #666; font-weight: 600; font-size: 0.75rem; text-transform: uppercase; }
+  .activity-table-wrap { max-height: 360px; overflow-y: auto; }
+  .empty { color: #888; font-size: 0.85rem; padding: 0.5rem 0; }
+  code { font-size: 0.8em; }
+</style>
+</head>
+<body>
+  <h1>SatBraid Dashboard</h1>
+  <div class="sub" id="status-line">loading status…</div>
+
+  <div class="row" id="metrics-row"></div>
+
+  <section>
+    <h2>Agents</h2>
+    <div class="agents" id="agents"></div>
+  </section>
+
+  <section>
+    <h2>Activity</h2>
+    <div class="activity-table-wrap">
+      <table>
+        <thead>
+          <tr><th>Time</th><th>Agent</th><th>Event</th><th>Offer</th><th>Amount (msat)</th><th>Status</th></tr>
+        </thead>
+        <tbody id="activity-body"></tbody>
+      </table>
+    </div>
+  </section>
+
+<script>
+/*
+ * Authentication Strategy:
+ * Requests are first attempted using any token stored in localStorage ('satbraid_dashboard_token').
+ * If the server is unauthenticated (SATBRAID_DASHBOARD_TOKEN unset), requests return 200 OK
+ * and no auth prompt is ever displayed to the operator.
+ * If the server returns a 401 Unauthorized status, the stored token is cleared and the user is
+ * prompted once for a new Bearer token. Concurrent fetch calls deduplicate the prompt so the user
+ * is only prompted once. On entering a valid token, it is saved to localStorage and the fetch is
+ * retried with the 'Authorization: Bearer <token>' header.
+ */
+
+const POLL_MS = 4000;
+const TOKEN_KEY = "satbraid_dashboard_token";
+let activePromptPromise = null;
+
+function fmtMsat(n) {
+  if (n === undefined || n === null) return "—";
+  return n.toLocaleString();
+}
+
+function escapeHtml(s) {
+  return String(s).replace(/[&<>"']/g, c => ({ "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;", "'":"&#39;" }[c]));
+}
+
+async function promptForToken() {
+  if (activePromptPromise) return activePromptPromise;
+  activePromptPromise = (async () => {
+    try {
+      localStorage.removeItem(TOKEN_KEY);
+      const token = prompt("Enter SatBraid Dashboard Bearer token:");
+      if (token && token.trim()) {
+        localStorage.setItem(TOKEN_KEY, token.trim());
+      }
+    } finally {
+      activePromptPromise = null;
+    }
+  })();
+  return activePromptPromise;
+}
+
+async function fetchJson(path) {
+  const makeRequest = () => {
+    const headers = {};
+    const token = localStorage.getItem(TOKEN_KEY);
+    if (token) {
+      headers["Authorization"] = "Bearer " + token;
+    }
+    return fetch(path, { headers });
+  };
+
+  let res = await makeRequest();
+  if (res.status === 401) {
+    await promptForToken();
+    const token = localStorage.getItem(TOKEN_KEY);
+    if (token) {
+      res = await makeRequest();
+    }
+  }
+
+  if (!res.ok) throw new Error(path + ": " + res.status);
+  return res.json();
+}
+
+async function refreshStatus() {
+  const s = await fetchJson("/status");
+  const el = document.getElementById("status-line");
+  el.textContent = `${s.event_count} event(s) logged · last activity: ${s.last_event_at ?? "none yet"} · log: ${s.events_log_path}`;
+}
+
+async function refreshMetrics() {
+  const m = await fetchJson("/metrics");
+  const row = document.getElementById("metrics-row");
+  const profitClass = m.profit_msat >= 0 ? "profit-positive" : "profit-negative";
+  row.innerHTML = `
+    <div class="tile"><div class="label">Total events</div><div class="value">${m.total_events}</div></div>
+    <div class="tile"><div class="label">Offers published</div><div class="value">${m.total_offers_published}</div></div>
+    <div class="tile"><div class="label">Offers withdrawn</div><div class="value">${m.total_offers_withdrawn}</div></div>
+    <div class="tile"><div class="label">Tasks failed</div><div class="value">${m.total_task_failed}</div></div>
+    <div class="tile"><div class="label">Revenue (msat)</div><div class="value">${fmtMsat(m.revenue_msat)}</div></div>
+    <div class="tile"><div class="label">Cost (msat)</div><div class="value">${fmtMsat(m.cost_msat)}</div></div>
+    <div class="tile"><div class="label">Profit (msat)</div><div class="value ${profitClass}">${fmtMsat(m.profit_msat)}</div></div>
+  `;
+}
+
+async function refreshAgents() {
+  const agents = await fetchJson("/agents");
+  const el = document.getElementById("agents");
+  if (agents.length === 0) {
+    el.innerHTML = '<div class="empty">No agents seen yet.</div>';
+    return;
+  }
+  el.innerHTML = agents.map(a => {
+    const profit = (a.revenue_msat || 0) - (a.cost_msat || 0);
+    const profitClass = profit >= 0 ? "profit-positive" : "profit-negative";
+    return `
+      <div class="agent-card">
+        <div class="id">${escapeHtml(a.agent_id)}</div>
+        <div>Published: <strong>${a.offers_published}</strong> · Withdrawn: <strong>${a.offers_withdrawn}</strong></div>
+        <div>Revenue: ${fmtMsat(a.revenue_msat)} msat</div>
+        <div>Cost: ${fmtMsat(a.cost_msat)} msat</div>
+        <div>Profit: <span class="${profitClass}">${fmtMsat(profit)} msat</span></div>
+        <div>Last activity: ${escapeHtml(a.last_activity || "—")}</div>
+      </div>`;
+  }).join("");
+}
+
+async function refreshActivity() {
+  const activity = await fetchJson("/activity?limit=100");
+  const body = document.getElementById("activity-body");
+  if (activity.length === 0) {
+    body.innerHTML = '<tr><td colspan="6" class="empty">No events yet.</td></tr>';
+    return;
+  }
+  body.innerHTML = activity.map(e => `
+    <tr>
+      <td>${escapeHtml(e.timestamp)}</td>
+      <td>${escapeHtml(e.agent_id)}</td>
+      <td>${escapeHtml(e.event_type)}</td>
+      <td>${escapeHtml(e.offer_id ?? "—")}</td>
+      <td>${fmtMsat(e.amount_msat)}</td>
+      <td>${escapeHtml(e.status ?? "—")}</td>
+    </tr>`).join("");
+}
+
+async function refreshAll() {
+  try {
+    await Promise.all([refreshStatus(), refreshMetrics(), refreshAgents(), refreshActivity()]);
+  } catch (err) {
+    document.getElementById("status-line").textContent = "failed to refresh: " + err;
+  }
+}
+
+refreshAll();
+setInterval(refreshAll, POLL_MS);
+</script>
+</body>
+</html>

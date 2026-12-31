@@ -1,0 +1,26 @@
+[workspace]
+
+[package]
+name = "satbraid-lightning"
+description = "Strict Lightning invoice validation and bounded result checking."
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.75"
+license = "Apache-2.0"
+publish = false
+
+[dependencies]
+satbraid-primitives = { path = "../../crates/primitives" }
+satbraid-protocol = { path = "../../crates/protocol" }
+satbraid-payments = { path = "../../crates/payments" }
+satbraid-wallet-policy = { path = "../../crates/wallet-policy" }
+satbraid-risk = { path = "../../crates/risk" }
+lightning-invoice = { version = "=0.34.1", features = ["std"] }
+bitcoin = { version = "0.32.2", default-features = false, features = ["std", "secp-recovery"] }
+thiserror = "1"
+serde_json = "1"
+
+[dev-dependencies]
+satbraid-core = { path = "../../crates/core" }
+satbraid-contracts = { path = "../../crates/contracts" }
+k256 = { version = "0.13", default-features = false, features = ["schnorr", "std"] }

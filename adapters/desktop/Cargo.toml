@@ -1,0 +1,48 @@
+[workspace]
+# Empty on purpose: this makes adapters/desktop its own workspace root, independent of the root
+# Cargo.toml workspace the kernel crates live in, and independent of any sibling adapter's
+# workspace. See adapters/mcp/Cargo.toml and adapters/dashboard/Cargo.toml for the same pattern
+# and its rationale.
+
+[package]
+name = "satbraid-desktop"
+description = "Capability-lease policy engine and authenticated local IPC skeleton for the SatBraid desktop control plane. No UI, no sandbox, no wallet wiring yet."
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.75"
+license = "Apache-2.0"
+publish = false
+
+# Deliberately not a member of the root workspace, nor of any sibling adapter's — see
+# docs/ARCHITECTURE.md's architecture freeze: the kernel workspace must never gain a dependency
+# edge (even dev/build) on an adapter. Build and test this crate from adapters/desktop directly
+# (`cargo test`, `cargo clippy`, etc.), not via `cargo test --workspace` from the repository root.
+#
+# This crate deliberately does NOT depend on any kernel crate (primitives..core), nor on
+# adapters/mcp or adapters/nostr yet — see src/lib.rs's module docs for why: it is the capability
+# engine and IPC skeleton only, the narrowest slice from the architecture plan's v0.1 recommendation
+# (docs/TASK_QUEUE.md's desktop-control-plane entry), so it can be built and gated in isolation
+# before anything is layered on top of it.
+
+[dependencies]
+getrandom = "0.2"
+hmac = "0.12"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.10"
+
+[target.'cfg(unix)'.dependencies]
+# Safe wrapper over kill(2). See `sandbox::unix_pgroup` for why this is not the `kill` program.
+rustix = { version = "1", default-features = false, features = ["std", "process"] }
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.59", features = [
+    "Win32_Foundation",
+    "Win32_System_JobObjects",
+    "Win32_System_Threading",
+    "Win32_Security",
+] }
+
+[[bin]]
+name = "satbraid-desktop"
+path = "src/main.rs"

@@ -1,0 +1,11 @@
+[package]
+name = "satbraid-primitives"
+description = "Strongly typed monetary, identity and digest primitives for SatBraid. No I/O, no policy."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+thiserror.workspace = true

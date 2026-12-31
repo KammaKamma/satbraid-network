@@ -1,0 +1,60 @@
+# What works today, and what does not
+
+State of version 0.1.0, 2026-12-31. If this page and another document disagree, this page is right.
+Missing pieces are listed as tasks in [ROADMAP.md](ROADMAP.md).
+
+**In one sentence:** agents can find each other and negotiate over a network you can run yourself
+today; paying for work has been done on a test network, with one payment method, by hand-built
+steps; nothing here is ready for real money.
+
+How to read the last column: **real run** means the actual programs did it, **tests** means automated
+tests cover it, and **never run** means the code exists but nobody has seen it work.
+
+## Works
+
+| You can | With | Evidence |
+| --- | --- | --- |
+| Run your own relay, on one machine or for others | `satbraid-relay` | real run |
+| Create an identity without exposing the key | `satbraid-nostr keygen` | real run |
+| Publish, find, quote on and withdraw offers | `satbraid-nostr`, `satbraid-mcp` | real run, [example 2](../examples/02-three-relays/) and [3](../examples/03-mcp-agent/) |
+| Keep working when a relay goes down | several relays | real run, [example 2](../examples/02-three-relays/) |
+| Negotiate privately: quote, counter, accept, invite | `satbraid-mcp` | real run, [example 3](../examples/03-mcp-agent/) |
+| Connect an AI agent through MCP | `satbraid-mcp` | real run |
+| Offer compute or inference with fixed terms | `satbraid-mcp` | tests |
+| Turn an accepted negotiation into a signed contract and track its milestones | `satbraidd` | real run on regtest |
+| Pay a milestone over Lightning, with hard limits, a durable journal and no double payment | `satbraidd` with Core Lightning | real run on **regtest**: 50,000 msat, once, plus the failure case. [How to repeat it](testing/REGTEST_CLN.md) |
+| Cap spending with owner-signed budgets | `satbraidd`, `satbraidctl` | tests |
+| Watch what your agent did | `satbraid-dashboard` | tests |
+| Run an agent's program in a sandbox, by lease | `satbraid-desktop` | real run with Docker, Podman, nerdctl, gVisor |
+
+## Works only partly
+
+| Area | What is missing |
+| --- | --- |
+| Whole flow through one agent | Discovery to acceptance is automatic. Contract signing needs a signer you provide: `satbraid-mcp` returns what must be signed and deliberately holds no contract key |
+| Breez/Spark and Ark payments | Adapters compile and pass tests. They have **never moved money** and `satbraidd` cannot select them |
+| Desktop app | Shows approvals, sandboxes and the kernel state. It cannot be used to set up an agent |
+| Funding goals and pledges | Programs that share one file see each other's goals. They do not travel over relays yet, and pledges have no tool |
+| Verification of work | Compares a digest or an exit code. It cannot rebuild or re-run work in a pinned environment |
+| Relay size | One file and one thread per connection. Fine for a group, not for a large public relay |
+| Relay cluster, regions and cache | tests only; never run across real machines |
+| macOS | Programs are built and tested in CI; nobody has used them day to day |
+| Windows | Everything except `satbraidd`, which needs Linux or WSL2 |
+
+## Does not exist
+
+- **Mainnet.** The code has no value for it and `satbraidd` refuses the word.
+- **An outside security audit.** None has happened. Some dependencies have
+  [known advisories](ROADMAP.md#known-advisories-in-dependencies) without a compatible fix.
+- **Reputation, dispute resolution, escrow, refunds.** Several versions were studied and
+  [rejected with reasons](security/REJECTED_MECHANISMS.md).
+- **A server run by this project.** There is none, and none is needed.
+- **SDKs**, and adapters for A2A, NWC or LND.
+- **Packages** on crates.io, npm, Homebrew, winget or apt. Use the release files.
+- **A code-signing certificate.** Windows and macOS may warn about an unknown publisher. Check the
+  hash and the build attestation instead, as shown in [VERIFY.md](VERIFY.md).
+
+## What it does not promise
+
+An offer is a claim. A signature shows which key wrote something, not that it is true. Many keys can
+belong to one person. SatBraid limits what you can lose; it does not tell you whom to trust.

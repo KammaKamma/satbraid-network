@@ -1,0 +1,25 @@
+[workspace]
+# Own workspace root, like the other adapters.
+
+[package]
+name = "satbraid-relay"
+description = "A small, real NIP-01 Nostr relay for running SatBraid discovery locally or self-hosted."
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.75"
+license = "Apache-2.0"
+publish = false
+
+[dependencies]
+# Depends on the sibling adapter only for its verified NIP-01 event and hex code, so event id
+# derivation and signature checking exist in exactly one place. No kernel crate is reachable from
+# here, and none should be: a relay must never be able to touch economic state.
+satbraid-nostr = { path = "../nostr" }
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.10"
+tungstenite = { version = "0.24", default-features = false, features = ["handshake"] }
+
+[[bin]]
+name = "satbraid-relay"
+path = "src/main.rs"

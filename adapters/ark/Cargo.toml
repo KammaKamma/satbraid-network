@@ -1,0 +1,48 @@
+[workspace]
+# Empty on purpose: standalone workspace, same convention as every other adapter
+# (see adapters/lightning/Cargo.toml) — never a member of the root kernel workspace or of any
+# sibling adapter's, so the frozen kernel graph can never gain a dependency edge on this crate or
+# its (large) wallet dependency tree.
+
+[package]
+name = "satbraid-ark"
+description = "Lightning payment execution over Ark via bark-wallet, behind satbraid-lightning's InvoiceExecutor boundary. Signet only."
+version = "0.1.0"
+edition = "2021"
+# bark-wallet itself is edition 2024 (needs Rust >= 1.85); this crate is not part of the frozen
+# kernel graph, so it does not inherit the kernel crates' 1.75 floor. Same posture as adapters/breez.
+rust-version = "1.85"
+license = "Apache-2.0"
+publish = false
+
+# Deliberately does not touch any kernel crate directly: only satbraid-payments (the trait
+# vocabulary), satbraid-primitives/-risk/-wallet-policy (types those traits mention) and
+# satbraid-lightning (the BOLT11 validation this executor plugs into) — exactly the dependency
+# shape adapters/breez::BreezExecutor has.
+[dependencies]
+satbraid-payments = { path = "../../crates/payments" }
+satbraid-primitives = { path = "../../crates/primitives" }
+satbraid-wallet-policy = { path = "../../crates/wallet-policy" }
+satbraid-lightning = { path = "../lightning" }
+thiserror = "1"
+# Exact-pinned crates.io release (MIT). Default features are turned off to drop the bitcoind-rpc
+# chain source (zeromq, bitcoind-async-client) this adapter never uses; `sqlite-bundled` compiles
+# SQLite in-tree so the build does not depend on a system libsqlite3 (or on Windows at all).
+bark-wallet = { version = "=0.7.1", default-features = false, features = [
+    "rand",
+    "sqlite-bundled",
+    "native",
+    "tls-native-roots",
+] }
+# Same lightning-invoice pin adapters/lightning uses, so a BOLT11 string parses identically here
+# and in the validation boundary this executor sits behind.
+lightning-invoice = { version = "=0.34.1", features = ["std"] }
+bitcoin = { version = "0.32.7", default-features = false, features = ["std", "secp-recovery"] }
+tokio = { version = "1", default-features = false, features = ["rt-multi-thread", "time"] }
+# Direct dependencies only for types named in this crate's own signatures (all already in
+# bark-wallet's tree, no new code enters the build): bark's error type and its movement metadata.
+anyhow = "1"
+serde_json = "1"
+
+[dev-dependencies]
+chrono = "0.4"
