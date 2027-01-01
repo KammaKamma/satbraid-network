@@ -93,6 +93,8 @@ pub struct Store {
     total_bytes: usize,
     max_events: usize,
     max_bytes: usize,
+    /// When expired events were last swept out, in Unix seconds.
+    last_sweep: u64,
 }
 
 impl Default for Store {
@@ -133,6 +135,32 @@ fn author_of(event: &Value) -> Option<String> {
         .map(str::to_owned)
 }
 
+/// Whether a NIP-40 `expiration` has passed. An event without one, or with an unreadable one,
+/// never expires.
+#[must_use]
+pub fn is_expired(event: &Value, now: u64) -> bool {
+    event
+        .get("tags")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .find(|tag| tag.get(0).and_then(Value::as_str) == Some("expiration"))
+        .and_then(|tag| tag.get(1))
+        .and_then(Value::as_str)
+        .and_then(|at| at.parse::<u64>().ok())
+        .is_some_and(|at| at <= now)
+}
+
+fn unix_now() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |elapsed| elapsed.as_secs())
+}
+
+/// Shortest time between two sweeps for expired events. A sweep reads every event, so a full
+/// store must not run one for each event it is about to refuse.
+const SWEEP_INTERVAL_SECS: u64 = 60;
+
 impl Store {
     /// An in-memory store with no persistence, using the compiled default limits.
     #[must_use]
@@ -156,6 +184,7 @@ impl Store {
             total_bytes: 0,
             max_events,
             max_bytes,
+            last_sweep: 0,
         }
     }
 
@@ -191,6 +220,7 @@ impl Store {
             total_bytes: 0,
             max_events,
             max_bytes,
+            last_sweep: 0,
         };
         let metadata = match fs::metadata(&path) {
             Ok(meta) => meta,
@@ -284,6 +314,11 @@ impl Store {
             return Accepted::Duplicate;
         }
         let event_bytes = event.to_string().len();
+        if self.events.len() >= self.max_events
+            || self.total_bytes.saturating_add(event_bytes) > self.max_bytes
+        {
+            self.sweep_expired(unix_now());
+        }
 
         let Some(slot) = slot_key(&event, kind) else {
             if self.events.len() >= self.max_events
@@ -323,6 +358,31 @@ impl Store {
         self.index(&id, &event);
         self.events.insert(id, event);
         Accepted::Stored
+    }
+
+    /// Frees the room taken by expired events, at most once per [`SWEEP_INTERVAL_SECS`].
+    fn sweep_expired(&mut self, now: u64) {
+        if now.saturating_sub(self.last_sweep) < SWEEP_INTERVAL_SECS {
+            return;
+        }
+        self.last_sweep = now;
+        let expired: Vec<String> = self
+            .events
+            .iter()
+            .filter(|(_, event)| is_expired(event, now))
+            .map(|(id, _)| id.clone())
+            .collect();
+        for id in expired {
+            let Some(event) = self.events.remove(&id) else {
+                continue;
+            };
+            self.unindex(&id, &event);
+            self.total_bytes = self.total_bytes.saturating_sub(event.to_string().len());
+            let kind = event.get("kind").and_then(Value::as_u64).unwrap_or(0);
+            if let Some(slot) = slot_key(&event, kind) {
+                self.slots.remove(&slot);
+            }
+        }
     }
 
     /// Adds one event to every secondary index.
@@ -369,6 +429,11 @@ impl Store {
     /// was found beats either pretending or dropping the connection.
     #[must_use]
     pub fn query_filters(&self, filters: &[Filter]) -> Vec<Value> {
+        self.query_filters_at(filters, unix_now())
+    }
+
+    /// [`Self::query_filters`] as of `now`: events that have expired by then are not returned.
+    fn query_filters_at(&self, filters: &[Filter], now: u64) -> Vec<Value> {
         if filters.is_empty() {
             return Vec::new();
         }
@@ -418,7 +483,10 @@ impl Store {
             let Some(event) = self.events.get(id) else {
                 continue;
             };
-            if filters.iter().any(|filter| filter.matches(event)) && taken.insert(id.as_str()) {
+            if !is_expired(event, now)
+                && filters.iter().any(|filter| filter.matches(event))
+                && taken.insert(id.as_str())
+            {
                 matched.push(event.clone());
             }
         }
@@ -438,7 +506,7 @@ impl Store {
                 for filter in &broad {
                     spent = spent.saturating_add(filter.match_cost());
                     if filter.matches(event) {
-                        if taken.insert(id.as_str()) {
+                        if !is_expired(event, now) && taken.insert(id.as_str()) {
                             matched.push(event.clone());
                         }
                         break;
@@ -749,6 +817,51 @@ mod tests {
             reachable < count,
             "the budget must bite before the store is exhausted: {reachable} of {count}"
         );
+    }
+
+    #[test]
+    fn an_expired_event_is_not_served_and_makes_room_when_the_store_is_full() {
+        let mut store = Store::with_limits(2, 1 << 20);
+        let mut lapsed = event("aa", 30_402, 10, "one");
+        lapsed["tags"]
+            .as_array_mut()
+            .unwrap()
+            .push(json!(["expiration", "100"]));
+        assert_eq!(store.insert(lapsed.clone()), Accepted::Stored);
+        assert_eq!(
+            store.insert(event("bb", 30_402, 10, "two")),
+            Accepted::Stored
+        );
+
+        let all = [Filter::from_json(&json!({}))];
+        let by_id = [Filter::from_json(&json!({"ids": ["aa"]}))];
+        assert_eq!(store.query_filters_at(&all, 99).len(), 2);
+        assert_eq!(store.query_filters_at(&all, 100).len(), 1);
+        assert_eq!(store.query_filters_at(&by_id, 99).len(), 1);
+        assert!(store.query_filters_at(&by_id, 100).is_empty());
+
+        // The expired event's place is free for a new one, and so is its slot.
+        assert_eq!(
+            store.insert(event("cc", 30_402, 5, "one")),
+            Accepted::Stored
+        );
+        assert_eq!(store.len(), 2);
+        // Nothing left to sweep: full means full.
+        assert_eq!(
+            store.insert(event("dd", 30_402, 5, "three")),
+            Accepted::RejectedStoreFull
+        );
+    }
+
+    #[test]
+    fn an_unreadable_expiration_never_expires() {
+        for tags in [
+            json!([["expiration", "soon"]]),
+            json!([["expiration"]]),
+            json!([]),
+        ] {
+            assert!(!is_expired(&json!({ "tags": tags }), u64::MAX));
+        }
     }
 
     #[test]

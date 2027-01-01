@@ -4,22 +4,12 @@
 //! library. Every decision that matters lives in the library modules, which are the ones under
 //! test — a CLI that grew logic of its own would be logic nothing exercises.
 //!
-//! ```text
-//! satbraid-nostr publish-offer <party-hex> <description> <price-msat>
-//! satbraid-nostr withdraw-offer <offer-id-hex>
-//! satbraid-nostr list-offers
-//! satbraid-nostr quote <offer-id-hex> <party-hex> <amount-msat>
-//! satbraid-nostr list-quotes [offer-id-hex]
-//! satbraid-nostr keygen <file>     # create a transport key without printing it
-//! satbraid-nostr discover          # learn relays via NIP-65
-//! satbraid-nostr relays            # the relay book, with per-relay health
-//! satbraid-nostr profiles          # what the named node profiles do
-//! satbraid-nostr status            # what this agent is actually configured to do
-//! ```
+//! Run `satbraid-nostr help` for the commands. Wherever a public key is expected, `me`, an
+//! `npub1…` and 64 hex characters all work.
 //!
 //! Relays and the signing key come from `SATBRAID_NOSTR_RELAYS` and `SATBRAID_NOSTR_SECRET`, or
 //! from a named posture via `SATBRAID_NOSTR_PROFILE` (`satbraid-nostr profiles` lists them).
-//! There is no default relay; see `satbraid_nostr::config`.
+//! Without either, the shipped public bootstrap relays are used; see `satbraid_nostr::config`.
 
 use std::process::ExitCode;
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -29,16 +19,22 @@ use satbraid_nostr::config::{Config, ENV_SECRET_FILE};
 use satbraid_nostr::discovery::{
     active_relays, book_for, collect_recording, discover_relays, needs_discovery, publish_recording,
 };
+use satbraid_nostr::dm::{self, NegotiationMessage};
 use satbraid_nostr::hex::{decode_hex_32, encode_hex};
 use satbraid_nostr::message::{
-    current_offers, offer_event, quote_event, quote_from_event, withdrawal_event_with_pubkey,
-    KIND_CLASSIFIED_LISTING, KIND_OFFER, KIND_QUOTE,
+    current_offers_at, offer_event, quote_event, quote_from_event, with_expiration,
+    withdrawal_event_with_pubkey, KIND_CLASSIFIED_LISTING, KIND_OFFER, KIND_QUOTE,
 };
+use satbraid_nostr::nip19::{npub, parse_public_key};
+use satbraid_nostr::nip65::{relay_list_event, AdvertisedRelay, Marker};
 use satbraid_nostr::node_profile::{NodeEnv, ENV_NODE_PROFILE, NODE_PROFILES};
+use satbraid_nostr::profile::{newest_profile, profile_event, KIND_PROFILE};
 use satbraid_nostr::relay::RelayBook;
+use satbraid_protocol::encoding::{derive_counter_id, derive_proposal_id};
 use satbraid_protocol::identity::AgentId;
 use satbraid_protocol::money::Msat;
-use satbraid_protocol::offer::{Offer, OfferId, Quote};
+use satbraid_protocol::negotiation::{Accept, Counter, NegotiationRef, Withdraw};
+use satbraid_protocol::offer::{Offer, OfferId, ProposalId, Quote};
 
 fn main() -> ExitCode {
     match run() {
@@ -71,6 +67,7 @@ fn run() -> Result<(), String> {
             let path = args.get(1).ok_or_else(usage)?;
             let public = satbraid_nostr::keys::create_key_file(std::path::Path::new(path))?;
             println!("public key {}", encode_hex(&public));
+            println!("npub       {}", npub(&public));
             eprintln!("secret written to {path}; set {ENV_SECRET_FILE} to that path");
             return Ok(());
         }
@@ -107,11 +104,17 @@ fn run_command(
 ) -> Result<(), String> {
     match command {
         "publish-offer" => {
-            let (party, description, price) = match args.get(1..4) {
-                Some([party, description, price]) => (party, description, price),
-                _ => return Err(usage()),
+            let (lifetime, rest) = match args.get(1..) {
+                Some([flag, lifetime, rest @ ..]) if flag == "--expires-in" => {
+                    (Some(parse_lifetime(lifetime)?), rest)
+                }
+                Some(rest) => (None, rest),
+                None => return Err(usage()),
             };
-            let party = AgentId::from_bytes(decode_hex_32(party).map_err(|err| err.to_string())?);
+            let [party, description, price] = rest else {
+                return Err(usage());
+            };
+            let party = AgentId::from_bytes(public_key(party, config)?);
             let price = Msat::from_u64(price.parse().map_err(|_| "price must be a number")?);
             // The id is derived from the body, so the offer is self-certifying: whoever receives
             // it can recompute this exact value and compare.
@@ -119,10 +122,13 @@ fn run_command(
                 satbraid_protocol::encoding::derive_offer_id(&party, description, price.to_u64())
                     .map_err(|err| err.to_string())?;
             let offer = Offer::new(id, party, description.clone(), price);
-            let event = offer_event(&offer, config.key(), now()?)
-                .map_err(|err| err.to_string())?
-                .sign(config.key())
-                .map_err(|err| err.to_string())?;
+            let now = now()?;
+            let mut event =
+                offer_event(&offer, config.key(), now).map_err(|err| err.to_string())?;
+            if let Some(lifetime) = lifetime {
+                event = with_expiration(event, now.saturating_add(lifetime));
+            }
+            let event = event.sign(config.key()).map_err(|err| err.to_string())?;
             let (outcomes, met) = publish_recording(config, book, &event);
             report(&outcomes);
             if !met {
@@ -140,18 +146,23 @@ fn run_command(
                 limit: 100,
                 offer_ref: None,
                 recipient: None,
+                author: None,
                 satbraid_only: true,
             };
             let discovery = collect_recording(config, book, &filter);
             report_query(&discovery.relays)?;
-            let current = current_offers(&discovery.events);
+            let current = current_offers_at(&discovery.events, now()?);
             for offer in &current.live {
+                let expiry = current
+                    .expiries
+                    .get(offer.id().as_bytes())
+                    .map_or_else(String::new, |expiry| format!(" | expires={}", expiry.at));
                 println!(
-                    "{} | party={} | {}msat | {}",
+                    "{} | party={} | {}msat{expiry} | {}",
                     encode_hex(offer.id().as_bytes()),
                     encode_hex(offer.offering_party().as_bytes()),
                     offer.price().to_u64(),
-                    offer.description()
+                    printable(offer.description())
                 );
             }
             for err in &current.rejected {
@@ -189,7 +200,7 @@ fn run_command(
             };
             let offer_id =
                 OfferId::from_bytes(decode_hex_32(offer_id).map_err(|err| err.to_string())?);
-            let party = AgentId::from_bytes(decode_hex_32(party).map_err(|err| err.to_string())?);
+            let party = AgentId::from_bytes(public_key(party, config)?);
             let amount = Msat::from_u64(amount.parse().map_err(|_| "amount must be a number")?);
             let id =
                 satbraid_protocol::encoding::derive_proposal_id(offer_id, &party, amount.to_u64())
@@ -216,6 +227,7 @@ fn run_command(
                 limit: 100,
                 offer_ref: args.get(1).cloned(),
                 recipient: None,
+                author: None,
                 satbraid_only: true,
             };
             let discovery = collect_recording(config, book, &filter);
@@ -232,6 +244,78 @@ fn run_command(
                     Err(err) => eprintln!("skipping an event: {err}"),
                 }
             }
+            Ok(())
+        }
+        "send-quote" | "send-counter" | "send-accept" | "send-withdraw" | "send-invite" => {
+            let to = public_key(args.get(1).ok_or_else(usage)?, config)?;
+            let message = negotiation_message(command, args.get(2..).unwrap_or(&[]), config)?;
+            let now = now()?;
+            let event = dm::wrap_negotiation_message(&message, config.key(), &to, now, now)
+                .map_err(|err| err.to_string())?;
+            let (outcomes, met) = publish_recording(config, book, &event);
+            report(&outcomes);
+            if !met {
+                return Err(format!(
+                    "fewer than {} relay(s) accepted the message",
+                    config.min_publish_success()
+                ));
+            }
+            println!(
+                "sent {}",
+                printable(&dm::describe(&message, config.key().public_key()))
+            );
+            Ok(())
+        }
+        "inbox" => {
+            let filter = Filter {
+                kinds: vec![dm::KIND_GIFT_WRAP],
+                limit: 100,
+                offer_ref: None,
+                recipient: Some(*config.key().public_key()),
+                author: None,
+                satbraid_only: false,
+            };
+            let mut discovery = collect_recording(config, book, &filter);
+            report_query(&discovery.relays)?;
+            discovery
+                .events
+                .sort_by_key(|event| event.event().created_at);
+            let mut unreadable = 0usize;
+            for event in &discovery.events {
+                // Anyone can address anything to this key, other Nostr applications included, so
+                // what does not open is counted and not treated as a fault.
+                match dm::open_negotiation_message(event, config.key()) {
+                    Ok((message, sender)) => {
+                        println!("{}", printable(&dm::describe(&message, &sender)));
+                    }
+                    Err(_) => unreadable = unreadable.saturating_add(1),
+                }
+            }
+            if unreadable > 0 {
+                eprintln!("{unreadable} message(s) are not SatBraid negotiation messages");
+            }
+            Ok(())
+        }
+        "profile" => show_profile(args, config, book),
+        "set-profile" => set_profile(args, config, book),
+        "advertise-relays" => {
+            let relays: Vec<AdvertisedRelay> = config
+                .relays()
+                .iter()
+                .map(|url| AdvertisedRelay {
+                    url: url.clone(),
+                    marker: Marker::Both,
+                })
+                .collect();
+            let event = relay_list_event(&relays, config.key(), now()?)
+                .sign(config.key())
+                .map_err(|err| err.to_string())?;
+            let (outcomes, met) = publish_recording(config, book, &event);
+            report(&outcomes);
+            if !met {
+                return Err("too few relays accepted the relay list".to_owned());
+            }
+            println!("advertised {} relay(s)", relays.len());
             Ok(())
         }
         "discover" => {
@@ -258,6 +342,147 @@ fn run_command(
         "status" => print_status(config, book),
         _ => Err(usage()),
     }
+}
+
+/// Reads a key argument: `me`, `npub1…` or hex.
+fn public_key(text: &str, config: &Config) -> Result<[u8; 32], String> {
+    if text == "me" {
+        return Ok(*config.key().public_key());
+    }
+    parse_public_key(text).map_err(|err| err.to_string())
+}
+
+fn hex_id(text: &str) -> Result<[u8; 32], String> {
+    decode_hex_32(text).map_err(|err| format!("expected an id as 64 hex characters: {err}"))
+}
+
+/// Reads `30m`, `12h` or `7d` as seconds.
+fn parse_lifetime(text: &str) -> Result<u64, String> {
+    let unit = match text.chars().last() {
+        Some('m') => 60,
+        Some('h') => 3_600,
+        Some('d') => 86_400,
+        _ => 0,
+    };
+    text.get(..text.len().saturating_sub(1))
+        .and_then(|count| count.parse::<u64>().ok())
+        .and_then(|count| count.checked_mul(unit))
+        .filter(|seconds| *seconds > 0)
+        .ok_or_else(|| "expected a duration such as 30m, 12h or 7d".to_owned())
+}
+
+/// Makes text written by a stranger safe to print. Without this, an offer's description could
+/// carry terminal control sequences that rewrite or hide the lines around it.
+fn printable(text: &str) -> String {
+    text.chars()
+        .map(|c| if c.is_control() { '\u{fffd}' } else { c })
+        .collect()
+}
+
+/// Builds the private message `command` names. The sending party is always this agent's own key.
+fn negotiation_message(
+    command: &str,
+    args: &[String],
+    config: &Config,
+) -> Result<NegotiationMessage, String> {
+    let me = AgentId::from_bytes(*config.key().public_key());
+    let amount = |text: &String| {
+        text.parse()
+            .map(Msat::from_u64)
+            .map_err(|_| "amount must be a number".to_owned())
+    };
+    let reference = |kind: &String, id: &String| match kind.as_str() {
+        "offer" => Ok(NegotiationRef::Offer(OfferId::from_bytes(hex_id(id)?))),
+        "proposal" => Ok(NegotiationRef::Proposal(ProposalId::from_bytes(hex_id(
+            id,
+        )?))),
+        _ => Err("expected `offer` or `proposal` before the id".to_owned()),
+    };
+    match (command, args) {
+        ("send-quote", [offer, sats]) => {
+            let (offer, amount) = (OfferId::from_bytes(hex_id(offer)?), amount(sats)?);
+            let id = derive_proposal_id(offer, &me, amount.to_u64()).map_err(|e| e.to_string())?;
+            Ok(NegotiationMessage::Quote(Quote::new(id, offer, me, amount)))
+        }
+        ("send-counter", [proposal, sats]) => {
+            let (to, amount) = (ProposalId::from_bytes(hex_id(proposal)?), amount(sats)?);
+            let id = derive_counter_id(to, &me, amount.to_u64()).map_err(|e| e.to_string())?;
+            Ok(NegotiationMessage::Counter(Counter::new(
+                id, to, me, amount,
+            )))
+        }
+        ("send-accept", [kind, id]) => Ok(NegotiationMessage::Accept(Accept::new(
+            reference(kind, id)?,
+            me,
+        ))),
+        ("send-withdraw", [kind, id]) => Ok(NegotiationMessage::Withdraw(Withdraw::new(
+            reference(kind, id)?,
+            me,
+        ))),
+        ("send-invite", [message, rest @ ..]) => Ok(NegotiationMessage::Invite {
+            inviting_party: me,
+            offer_ref: match rest {
+                [] => None,
+                [kind, id] => Some(reference(kind, id)?),
+                _ => return Err(usage()),
+            },
+            message: message.clone(),
+        }),
+        _ => Err(usage()),
+    }
+}
+
+fn fetch_profile(
+    of: &[u8; 32],
+    config: &Config,
+    book: &mut RelayBook,
+) -> Result<Option<serde_json::Map<String, serde_json::Value>>, String> {
+    let filter = Filter {
+        kinds: vec![KIND_PROFILE],
+        limit: 5,
+        offer_ref: None,
+        recipient: None,
+        author: Some(*of),
+        satbraid_only: false,
+    };
+    let discovery = collect_recording(config, book, &filter);
+    report_query(&discovery.relays)?;
+    Ok(newest_profile(&discovery.events, of))
+}
+
+fn show_profile(args: &[String], config: &Config, book: &mut RelayBook) -> Result<(), String> {
+    let of = public_key(args.get(1).map_or("me", String::as_str), config)?;
+    println!("{}\n{}", npub(&of), encode_hex(&of));
+    match fetch_profile(&of, config, book)? {
+        Some(fields) => {
+            for (name, value) in &fields {
+                println!("{}: {}", printable(name), printable(&value.to_string()));
+            }
+            println!("(its author's own claims, checked by nobody)");
+        }
+        None => println!("no profile on the relays asked"),
+    }
+    Ok(())
+}
+
+fn set_profile(args: &[String], config: &Config, book: &mut RelayBook) -> Result<(), String> {
+    let (name, about) = match args.get(1..) {
+        Some([name]) => (name, None),
+        Some([name, about]) => (name, Some(about.as_str())),
+        _ => return Err(usage()),
+    };
+    // Fails when no relay answers: publishing blind could erase a profile that does exist.
+    let existing = fetch_profile(config.key().public_key(), config, book)?.unwrap_or_default();
+    let event = profile_event(existing, name, about, config.key().public_key(), now()?)
+        .sign(config.key())
+        .map_err(|err| err.to_string())?;
+    let (outcomes, met) = publish_recording(config, book, &event);
+    report(&outcomes);
+    if !met {
+        return Err("too few relays accepted the profile".to_owned());
+    }
+    println!("profile published for {}", npub(config.key().public_key()));
+    Ok(())
 }
 
 /// Prints every named node profile, with the posture and the reasoning behind it.
@@ -323,6 +548,7 @@ fn print_status(config: &Config, book: &RelayBook) -> Result<(), String> {
         "\nthis agent's public key: {}",
         encode_hex(config.key().public_key())
     );
+    println!("as npub: {}", npub(config.key().public_key()));
     println!(
         "\nNote: none of the above is a trust statement. A relay accepting an event has checked \
          that it is well-formed and signed, never that anything it claims is true."
@@ -374,20 +600,41 @@ fn now() -> Result<u64, String> {
 
 fn usage() -> String {
     concat!(
-        "usage:\n",
-        "  satbraid-nostr keygen <file>\n",
-        "  satbraid-nostr publish-offer <party-hex> <description> <price-msat>\n",
-        "  satbraid-nostr withdraw-offer <offer-id-hex>\n",
-        "  satbraid-nostr list-offers\n",
-        "  satbraid-nostr quote <offer-id-hex> <party-hex> <amount-msat>\n",
-        "  satbraid-nostr list-quotes [offer-id-hex]\n",
-        "  satbraid-nostr discover\n",
-        "  satbraid-nostr relays\n",
-        "  satbraid-nostr profiles\n",
-        "  satbraid-nostr status\n",
+        "usage: satbraid-nostr <command>\n",
+        "\n",
+        "<key> is a public key: `me`, npub1… or 64 hex characters. Amounts are in msat\n",
+        "(1000 msat = 1 sat). Ids are the 64 hex characters other commands print.\n",
+        "\n",
+        "set up\n",
+        "  keygen <file>                      create a key; the secret is never printed\n",
+        "  status                             what this agent is actually configured to do\n",
+        "  profiles                           what the named node profiles do\n",
+        "  profile [key]                      show a public profile (default: your own)\n",
+        "  set-profile <name> [about]         publish yours, marked as an automated account\n",
+        "\n",
+        "offers, visible to everyone\n",
+        "  publish-offer [--expires-in 7d] <key> <description> <price-msat>\n",
+        "  withdraw-offer <offer-id>\n",
+        "  list-offers\n",
+        "  quote <offer-id> <key> <amount-msat>\n",
+        "  list-quotes [offer-id]\n",
+        "\n",
+        "negotiation, encrypted to one key\n",
+        "  inbox\n",
+        "  send-quote <to-key> <offer-id> <amount-msat>\n",
+        "  send-counter <to-key> <proposal-id> <amount-msat>\n",
+        "  send-accept <to-key> offer|proposal <id>\n",
+        "  send-withdraw <to-key> offer|proposal <id>\n",
+        "  send-invite <to-key> <text> [offer|proposal <id>]\n",
+        "\n",
+        "relays\n",
+        "  relays                             the known relays and how well they answer\n",
+        "  discover                           learn relays from other agents (NIP-65)\n",
+        "  advertise-relays                   publish the relays this agent uses (NIP-65)\n",
         "\n",
         "environment: SATBRAID_NOSTR_RELAYS (comma-separated),\n",
-        "             SATBRAID_NOSTR_SECRET_FILE (from keygen) or SATBRAID_NOSTR_SECRET (64 hex),\n",
+        "             SATBRAID_NOSTR_SECRET_FILE (from keygen) or\n",
+        "             SATBRAID_NOSTR_SECRET (64 hex or nsec1…),\n",
         "             SATBRAID_NOSTR_PROFILE (a named posture; see `satbraid-nostr profiles`)"
     )
     .to_owned()

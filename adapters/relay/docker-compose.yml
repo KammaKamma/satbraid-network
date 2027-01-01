@@ -35,7 +35,7 @@ services:
       # Narrow what this relay carries. Only ever narrows: no plugin can raise a limit, and the
       # per-client bounds are compiled in and unreachable from here. The kinds below are the ones
       # SatBraid discovery uses; drop this line to carry everything the profile allows.
-      - SATBRAID_RELAY_PLUGINS=kind-allowlist=1059,10002,30402,31987,31988;query-narrowing=100
+      - SATBRAID_RELAY_PLUGINS=kind-allowlist=0,1059,10002,30402,31987,31988;query-narrowing=100
       # Optional: Set a duration for short-lived deployments
       # - SATBRAID_RELAY_DURATION=3600
 

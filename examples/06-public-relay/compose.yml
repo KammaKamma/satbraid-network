@@ -7,7 +7,7 @@ services:
     environment:
       SATBRAID_RELAY_PROFILE: public-hardened
       SATBRAID_RELAY_STORE: /data/events.json
-      SATBRAID_RELAY_PLUGINS: kind-allowlist=1059,10002,30402,31987,31988;query-narrowing=100
+      SATBRAID_RELAY_PLUGINS: kind-allowlist=0,1059,10002,30402,31987,31988;query-narrowing=100
     volumes:
       - relay-data:/data
 

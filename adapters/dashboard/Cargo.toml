@@ -6,7 +6,7 @@
 [package]
 name = "satbraid-dashboard"
 description = "Local-only HTTP dashboard reading satbraid-events' business event log. Never touches Nostr or any kernel crate."
-version = "0.1.0"
+version = "0.2.0"
 edition = "2021"
 rust-version = "1.75"
 license = "Apache-2.0"

@@ -140,6 +140,16 @@ impl Store {
     /// The file exists but cannot be read, or its contents are not the JSON shape this module
     /// writes.
     pub fn load(&self) -> Result<Vec<Offer>, StoreError> {
+        let listings = self.load_listings()?;
+        Ok(listings.into_iter().map(|listing| listing.offer).collect())
+    }
+
+    /// [`Self::load`], with the time each offer lapses. Offers that already have are left out.
+    ///
+    /// # Errors
+    ///
+    /// See [`Self::load`].
+    pub fn load_listings(&self) -> Result<Vec<Listing>, StoreError> {
         let Some(path) = &self.path else {
             return Ok(Vec::new());
         };
@@ -155,14 +165,7 @@ impl Store {
             Err(err) if err.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
             Err(err) => return Err(StoreError::Io(err)),
         };
-        if bytes.iter().all(u8::is_ascii_whitespace) {
-            return Ok(Vec::new());
-        }
-        let value: Value = serde_json::from_slice(&bytes)?;
-        let entries = value
-            .as_array()
-            .ok_or_else(|| StoreError::Shape("top-level JSON value is not an array".to_owned()))?;
-        entries.iter().map(offer_from_json).collect()
+        listings_from_bytes(&bytes)
     }
 
     /// Overwrites the shared file with exactly `offers`. A no-op if this store has no path
@@ -185,7 +188,14 @@ impl Store {
             None => None,
         };
 
-        self.save_unlocked(offers)
+        let listings: Vec<Listing> = offers
+            .iter()
+            .map(|offer| Listing {
+                offer: offer.clone(),
+                expires_at: None,
+            })
+            .collect();
+        self.save_unlocked(&listings)
     }
 
     /// Executes an atomic Read-Modify-Write cycle under a single exclusive advisory file lock.
@@ -200,6 +210,26 @@ impl Store {
     /// Returns `StoreError` if file locking, loading, or saving fails, or passes through any custom
     /// error returned by `f`.
     pub fn modify<F, R, E>(&self, f: F) -> Result<R, E>
+    where
+        F: FnOnce(&mut Vec<Offer>) -> Result<R, E>,
+        E: From<StoreError>,
+    {
+        self.modify_with_expiry(None, f)
+    }
+
+    /// [`Self::modify`], also recording in the same transaction when one offer lapses.
+    ///
+    /// `expiry` names an offer and its new end, where `None` as the end removes an earlier one.
+    /// Every other offer keeps the end it had.
+    ///
+    /// # Errors
+    ///
+    /// See [`Self::modify`].
+    pub fn modify_with_expiry<F, R, E>(
+        &self,
+        expiry: Option<(OfferId, Option<u64>)>,
+        f: F,
+    ) -> Result<R, E>
     where
         F: FnOnce(&mut Vec<Offer>) -> Result<R, E>,
         E: From<StoreError>,
@@ -222,33 +252,40 @@ impl Store {
             Err(err) => return Err(E::from(StoreError::Io(err))),
         };
 
-        let mut offers = if bytes.is_empty() || bytes.iter().all(u8::is_ascii_whitespace) {
-            Vec::new()
-        } else {
-            let value: Value =
-                serde_json::from_slice(&bytes).map_err(|err| E::from(StoreError::Json(err)))?;
-            let entries = value.as_array().ok_or_else(|| {
-                E::from(StoreError::Shape(
-                    "top-level JSON value is not an array".to_owned(),
-                ))
-            })?;
-            entries
-                .iter()
-                .map(|v| offer_from_json(v).map_err(E::from))
-                .collect::<Result<Vec<Offer>, E>>()?
-        };
+        let listings = listings_from_bytes(&bytes).map_err(E::from)?;
+        let mut ends: std::collections::HashMap<[u8; 32], u64> = listings
+            .iter()
+            .filter_map(|listing| Some((*listing.offer.id().as_bytes(), listing.expires_at?)))
+            .collect();
+        match expiry {
+            Some((id, Some(at))) => {
+                ends.insert(*id.as_bytes(), at);
+            }
+            Some((id, None)) => {
+                ends.remove(id.as_bytes());
+            }
+            None => {}
+        }
 
+        let mut offers = listings.into_iter().map(|listing| listing.offer).collect();
         let result = f(&mut offers)?;
-        self.save_unlocked(&offers).map_err(E::from)?;
+        let listings: Vec<Listing> = offers
+            .into_iter()
+            .map(|offer| Listing {
+                expires_at: ends.get(offer.id().as_bytes()).copied(),
+                offer,
+            })
+            .collect();
+        self.save_unlocked(&listings).map_err(E::from)?;
         Ok(result)
     }
 
     /// Internal helper to save without acquiring the lock file (caller must hold the lock).
-    fn save_unlocked(&self, offers: &[Offer]) -> Result<(), StoreError> {
+    fn save_unlocked(&self, listings: &[Listing]) -> Result<(), StoreError> {
         let Some(path) = &self.path else {
             return Ok(());
         };
-        let json_offers: Vec<Value> = offers.iter().map(offer_to_json).collect();
+        let json_offers: Vec<Value> = listings.iter().map(listing_to_json).collect();
         let bytes = serde_json::to_vec_pretty(&json_offers)?;
 
         let parent = path.parent().ok_or_else(|| {
@@ -271,6 +308,34 @@ impl Store {
         fs::write(&temp_path, &bytes).map_err(StoreError::Io)?;
         fs::rename(&temp_path, path).map_err(StoreError::Io)
     }
+}
+
+/// One stored offer and when it lapses.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Listing {
+    /// The offer itself.
+    pub offer: Offer,
+    /// Unix seconds after which it is no longer listed. `None` means until withdrawn.
+    pub expires_at: Option<u64>,
+}
+
+fn listings_from_bytes(bytes: &[u8]) -> Result<Vec<Listing>, StoreError> {
+    if bytes.iter().all(u8::is_ascii_whitespace) {
+        return Ok(Vec::new());
+    }
+    let value: Value = serde_json::from_slice(bytes)?;
+    let entries = value
+        .as_array()
+        .ok_or_else(|| StoreError::Shape("top-level JSON value is not an array".to_owned()))?;
+    let now = crate::server::current_unix_time();
+    let listings: Vec<Listing> = entries
+        .iter()
+        .map(listing_from_json)
+        .collect::<Result<_, _>>()?;
+    Ok(listings
+        .into_iter()
+        .filter(|listing| listing.expires_at.map_or(true, |at| at > now))
+        .collect())
 }
 
 /// What went wrong reading or writing the shared store file.
@@ -440,6 +505,28 @@ fn offer_to_json(offer: &Offer) -> Value {
     })
 }
 
+fn listing_to_json(listing: &Listing) -> Value {
+    let mut value = offer_to_json(&listing.offer);
+    if let (Some(at), Some(fields)) = (listing.expires_at, value.as_object_mut()) {
+        fields.insert("expires_at".to_owned(), at.into());
+    }
+    value
+}
+
+fn listing_from_json(value: &Value) -> Result<Listing, StoreError> {
+    let expires_at = match value.get("expires_at") {
+        None => None,
+        Some(at) => Some(
+            at.as_u64()
+                .ok_or_else(|| StoreError::Shape("non-integer expires_at".to_owned()))?,
+        ),
+    };
+    Ok(Listing {
+        offer: offer_from_json(value)?,
+        expires_at,
+    })
+}
+
 fn offer_from_json(value: &Value) -> Result<Offer, StoreError> {
     let id_hex = require_str(value, "id_hex")?;
     let offering_party_hex = require_str(value, "offering_party_hex")?;
@@ -512,6 +599,38 @@ pub fn scratch_path(label: &str) -> PathBuf {
 mod tests {
     use super::*;
     use satbraid_protocol::encoding::derive_offer_id;
+
+    #[test]
+    fn an_end_survives_other_changes_and_an_ended_offer_is_dropped() {
+        let path = scratch_path("expiry");
+        let store = Store::at(&path);
+        let add = |byte: u8, end: Option<u64>| {
+            let offer = sample_offer(byte);
+            store
+                .modify_with_expiry::<_, _, StoreError>(Some((offer.id(), end)), |offers| {
+                    offers.retain(|held| held.id() != offer.id());
+                    offers.push(offer.clone());
+                    Ok(())
+                })
+                .unwrap();
+        };
+        let ends = || -> Vec<Option<u64>> {
+            let listings = store.load_listings().unwrap();
+            listings.iter().map(|listing| listing.expires_at).collect()
+        };
+        add(1, Some(u64::MAX));
+        add(2, None);
+        assert_eq!(ends(), [Some(u64::MAX), None]);
+        // Publishing again without an end removes the earlier one.
+        add(1, None);
+        assert_eq!(ends(), [None, None]);
+        add(2, Some(1));
+        assert_eq!(ends(), [None]);
+        store.modify::<_, _, StoreError>(|_| Ok(())).unwrap();
+        assert!(!fs::read_to_string(&path).unwrap().contains("expires_at"));
+        let _ = fs::remove_file(&path);
+        let _ = fs::remove_file(lockfile_path(&path));
+    }
 
     fn sample_offer(byte: u8) -> Offer {
         let party = AgentId::from_bytes([byte; 32]);

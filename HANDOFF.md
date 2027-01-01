@@ -2,7 +2,8 @@
 
 Short and volatile: rewrite this file when the state changes, and put lasting facts elsewhere.
 
-- **Version:** 0.1.0, prepared 2026-12-31 as the first public version.
+- **Version:** 0.2.0, 2027-01-01: easier setup, more of Nostr, Python. Changes are in
+  [docs/RELEASE_NOTES.md](docs/RELEASE_NOTES.md).
 - **What works and what does not:** [docs/STATUS.md](docs/STATUS.md).
 - **What to build next:** [docs/ROADMAP.md](docs/ROADMAP.md).
 - **Why things are the way they are:** [docs/ADR/](docs/ADR/), one decision per file.

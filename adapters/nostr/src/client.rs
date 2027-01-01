@@ -287,6 +287,54 @@ pub struct Filter {
     /// point of using an ephemeral signing key), so filtering for it must not require that tag.
     /// Sent to the relay as a `#p` filter *and* re-checked locally, same discipline as `offer_ref`.
     pub recipient: Option<[u8; 32]>,
+    /// If set, restrict to events signed by this public key. Re-checked locally like the others.
+    pub author: Option<[u8; 32]>,
+}
+
+impl Filter {
+    /// The NIP-01 filter object sent to a relay.
+    fn to_request(&self) -> serde_json::Value {
+        let mut request = serde_json::Map::new();
+        request.insert("kinds".to_owned(), serde_json::json!(self.kinds));
+        request.insert("limit".to_owned(), serde_json::json!(self.limit));
+        if self.satbraid_only {
+            request.insert(
+                "#t".to_owned(),
+                serde_json::json!([crate::message::APP_TAG]),
+            );
+        }
+        if let Some(offer_ref) = &self.offer_ref {
+            request.insert("#o".to_owned(), serde_json::json!([offer_ref]));
+        }
+        if let Some(recipient) = &self.recipient {
+            request.insert("#p".to_owned(), serde_json::json!([encode_hex(recipient)]));
+        }
+        if let Some(author) = &self.author {
+            request.insert(
+                "authors".to_owned(),
+                serde_json::json!([encode_hex(author)]),
+            );
+        }
+        serde_json::Value::Object(request)
+    }
+
+    /// The same conditions applied to an event a relay actually returned.
+    fn accepts(&self, event: &SignedEvent) -> bool {
+        let marked = || {
+            event.event().tags.iter().any(|tag| {
+                tag.first().map(String::as_str) == Some("t")
+                    && tag.get(1).map(String::as_str) == Some(crate::message::APP_TAG)
+            })
+        };
+        (!self.satbraid_only || marked())
+            && (self.offer_ref.is_none()
+                || crate::message::referenced_offer(event) == self.offer_ref)
+            && (self.recipient.is_none() || tagged_recipient(event) == self.recipient)
+            && self
+                .author
+                .as_ref()
+                .map_or(true, |author| event.author() == author)
+    }
 }
 
 /// Publishes `event` to every configured relay, in parallel, and reports what each one did.
@@ -427,23 +475,7 @@ pub fn collect(config: &Config, filter: &Filter) -> Vec<SignedEvent> {
 #[must_use]
 pub fn collect_detailed(config: &Config, filter: &Filter) -> Discovery {
     let subscription = "satbraid";
-    let mut request = serde_json::Map::new();
-    request.insert("kinds".to_owned(), serde_json::json!(filter.kinds));
-    request.insert("limit".to_owned(), serde_json::json!(filter.limit));
-    if filter.satbraid_only {
-        request.insert(
-            "#t".to_owned(),
-            serde_json::json!([crate::message::APP_TAG]),
-        );
-    }
-    if let Some(offer_ref) = &filter.offer_ref {
-        request.insert("#o".to_owned(), serde_json::json!([offer_ref]));
-    }
-    if let Some(recipient) = &filter.recipient {
-        request.insert("#p".to_owned(), serde_json::json!([encode_hex(recipient)]));
-    }
-    let payload =
-        serde_json::json!(["REQ", subscription, serde_json::Value::Object(request)]).to_string();
+    let payload = serde_json::json!(["REQ", subscription, filter.to_request()]).to_string();
     let timeout = config.timeout();
     let allow_unroutable = config.allow_unroutable();
 
@@ -505,23 +537,8 @@ pub fn collect_detailed(config: &Config, filter: &Filter) -> Discovery {
             .entry(relay.clone())
             .or_insert_with(|| QueryOutcome::Unreachable("no answer".to_owned()));
     }
-    if filter.satbraid_only {
-        merged.retain(|event| {
-            event.event().tags.iter().any(|tag| {
-                tag.first().map(String::as_str) == Some("t")
-                    && tag.get(1).map(String::as_str) == Some(crate::message::APP_TAG)
-            })
-        });
-    }
-    merged.retain(|event| match &filter.offer_ref {
-        // Re-checked locally: a relay may ignore the filter it was sent.
-        Some(wanted) => crate::message::referenced_offer(event).as_ref() == Some(wanted),
-        None => true,
-    });
-    merged.retain(|event| match &filter.recipient {
-        Some(wanted) => tagged_recipient(event).as_ref() == Some(wanted),
-        None => true,
-    });
+    // Re-checked locally: a relay may ignore the filter it was sent.
+    merged.retain(|event| filter.accepts(event));
     Discovery {
         events: merged,
         relays,
@@ -578,23 +595,7 @@ impl Drop for Subscription {
 #[must_use]
 pub fn subscribe(config: &Config, filter: &Filter) -> Subscription {
     let subscription = "satbraid_live";
-    let mut request = serde_json::Map::new();
-    request.insert("kinds".to_owned(), serde_json::json!(filter.kinds));
-    request.insert("limit".to_owned(), serde_json::json!(filter.limit));
-    if filter.satbraid_only {
-        request.insert(
-            "#t".to_owned(),
-            serde_json::json!([crate::message::APP_TAG]),
-        );
-    }
-    if let Some(offer_ref) = &filter.offer_ref {
-        request.insert("#o".to_owned(), serde_json::json!([offer_ref]));
-    }
-    if let Some(recipient) = &filter.recipient {
-        request.insert("#p".to_owned(), serde_json::json!([encode_hex(recipient)]));
-    }
-    let payload =
-        serde_json::json!(["REQ", subscription, serde_json::Value::Object(request)]).to_string();
+    let payload = serde_json::json!(["REQ", subscription, filter.to_request()]).to_string();
     let timeout = config.timeout();
     let allow_unroutable = config.allow_unroutable();
     let shutdown = Arc::new(AtomicBool::new(false));
@@ -671,24 +672,8 @@ pub fn subscribe(config: &Config, filter: &Filter) -> Subscription {
             if shutdown_forwarder.load(Ordering::Acquire) {
                 break;
             }
-            if filter_clone.satbraid_only {
-                let has_tag = event.event().tags.iter().any(|tag| {
-                    tag.first().map(String::as_str) == Some("t")
-                        && tag.get(1).map(String::as_str) == Some(crate::message::APP_TAG)
-                });
-                if !has_tag {
-                    continue;
-                }
-            }
-            if let Some(wanted) = &filter_clone.offer_ref {
-                if crate::message::referenced_offer(&event).as_ref() != Some(wanted) {
-                    continue;
-                }
-            }
-            if let Some(wanted) = &filter_clone.recipient {
-                if tagged_recipient(&event).as_ref() != Some(wanted) {
-                    continue;
-                }
+            if !filter_clone.accepts(&event) {
+                continue;
             }
             if seen.insert(*event.id()) && out_sender.send(event).is_err() {
                 break;

@@ -422,6 +422,60 @@ pub fn open_negotiation_message(
     Ok((message, *seal.author()))
 }
 
+/// One line describing a received message, for people and agents to read.
+///
+/// `party=` is what the message claims and `from=` is the key that actually sealed it; a reader
+/// who cares whether they agree has both. An invitation's free text is included as sent: anything
+/// that prints this to a terminal must neutralise control characters first.
+#[must_use]
+pub fn describe(message: &NegotiationMessage, sender: &[u8; 32]) -> String {
+    let from = encode_hex(sender);
+    match message {
+        NegotiationMessage::Quote(quote) => format!(
+            "quote {} | offer={} | party={} | amount={}msat | from={from}",
+            encode_hex(quote.id().as_bytes()),
+            encode_hex(quote.offer().as_bytes()),
+            encode_hex(quote.quoting_party().as_bytes()),
+            quote.amount().to_u64(),
+        ),
+        NegotiationMessage::Counter(counter) => format!(
+            "counter {} | responds_to={} | party={} | amount={}msat | from={from}",
+            encode_hex(counter.id().as_bytes()),
+            encode_hex(counter.responds_to().as_bytes()),
+            encode_hex(counter.countering_party().as_bytes()),
+            counter.amount().to_u64(),
+        ),
+        NegotiationMessage::Accept(accept) => format!(
+            "accept {} | party={} | from={from}",
+            describe_ref(accept.accepted()),
+            encode_hex(accept.accepting_party().as_bytes()),
+        ),
+        NegotiationMessage::Withdraw(withdraw) => format!(
+            "withdraw {} | party={} | from={from}",
+            describe_ref(withdraw.withdrawn()),
+            encode_hex(withdraw.withdrawing_party().as_bytes()),
+        ),
+        NegotiationMessage::Invite {
+            inviting_party,
+            offer_ref,
+            message,
+        } => format!(
+            "invite | party={} | ref={} | \"{message}\" | from={from}",
+            encode_hex(inviting_party.as_bytes()),
+            offer_ref.map_or_else(|| "none".to_owned(), describe_ref),
+        ),
+    }
+}
+
+fn describe_ref(reference: NegotiationRef) -> String {
+    match reference {
+        NegotiationRef::Offer(id) => format!("offer:{}", encode_hex(id.as_bytes())),
+        NegotiationRef::Proposal(id) => format!("proposal:{}", encode_hex(id.as_bytes())),
+        // `NegotiationRef` is `#[non_exhaustive]` too.
+        _ => "unrecognized reference".to_owned(),
+    }
+}
+
 #[cfg(test)]
 #[allow(clippy::unwrap_used)]
 mod tests {

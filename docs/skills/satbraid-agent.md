@@ -41,7 +41,9 @@ Case-insensitive substring search over offer descriptions. Same evidentiary weig
 
 ### `publish_offer`
 
-Publishes a claim: "this AgentId offers this capability at this price." Nothing checks that the
+Publishes a claim: "this AgentId offers this capability at this price." Without
+`offering_party_hex` the offer is this agent's own. `expires_in_hours` ends the listing by itself;
+without it the offer stays until withdrawn. Nothing checks that the
 caller controls the `offering_party_hex` key it names — anyone can publish an offer in anyone's
 name. Publishing costs nothing and proves nothing beyond "this text now exists and is
 discoverable."
@@ -56,7 +58,7 @@ is never proof).
 ### `send_negotiation_message`
 
 Sends a `Quote`, `Counter`, `Accept`, `Withdraw`, or `Invite` privately to one recipient's real
-public key, gift-wrapped (`adapters/nostr::dm`) so the message content and both real identities
+public key (`npub1…` or hex), gift-wrapped (`adapters/nostr::dm`) so the message content and both real identities
 are hidden from the relay that carries it. Requires the server to be configured with Nostr
 transport. **Sending an `Accept` does not create a contract, and sending an `Invite` does not
 enroll or register anyone.** All five message types record only that a message was sent and what

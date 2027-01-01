@@ -311,7 +311,7 @@ impl Callback for RelayServerCallback {
                         "description": "SatBraid NIP-01 Nostr relay",
                         "pubkey": "",
                         "contact": "",
-                        "supported_nips": [1, 11],
+                        "supported_nips": [1, 11, 40],
                         "software": "satbraid-relay",
                         "version": env!("CARGO_PKG_VERSION"),
                         "region": region,
@@ -677,6 +677,14 @@ pub fn handle(
                     socket,
                     relay,
                     &serde_json::json!(["OK", id, false, format!("invalid: {err_msg}")]),
+                );
+            }
+
+            if crate::store::is_expired(&event, now_secs) {
+                return send_value(
+                    socket,
+                    relay,
+                    &serde_json::json!(["OK", id, false, "invalid: event has expired"]),
                 );
             }
 

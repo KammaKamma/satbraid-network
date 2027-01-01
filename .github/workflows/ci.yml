@@ -90,6 +90,12 @@ jobs:
         run: |
           cargo build --locked --manifest-path adapters/mcp/Cargo.toml
           python3 examples/03-mcp-agent/agent.py adapters/mcp/target/debug/satbraid-mcp
+      - name: Python client and frameworks
+        run: |
+          python3 -m venv /tmp/venv
+          /tmp/venv/bin/pip -q install langchain-mcp-adapters==0.3.2 openai-agents==0.30.0
+          /tmp/venv/bin/python integrations/python/test_python.py \
+            adapters/mcp/target/debug/satbraid-mcp adapters/relay/target/debug/satbraid-relay
       - name: II-Agent compatibility
         run: |
           # The pinned pydantic has no build for the newest Python.
