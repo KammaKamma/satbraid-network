@@ -67,7 +67,7 @@ constant.
 Four are built in. They only ever *narrow*: none can raise a limit, and none edits an event.
 
 ```bash
-SATBRAID_RELAY_PLUGINS="kind-allowlist=1059,10002,30402,31987,31988;query-narrowing=100"
+SATBRAID_RELAY_PLUGINS="kind-allowlist=0,1059,10002,30402,31987,31988;query-narrowing=100"
 ```
 
 | Plugin | Arguments | Does |

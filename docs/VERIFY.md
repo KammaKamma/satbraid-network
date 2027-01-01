@@ -28,7 +28,7 @@ or two generic detections. A clean result is no proof of safety either.
 
 ```bash
 git clone https://github.com/KammaKamma/satbraid-network && cd satbraid-network
-git checkout v0.1.0
+git checkout v0.2.0
 scripts/package.sh x86_64-unknown-linux-musl
 ```
 

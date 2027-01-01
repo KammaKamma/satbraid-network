@@ -53,3 +53,61 @@ fn a_broken_nostr_configuration_is_fatal_and_an_absent_one_is_not() {
     assert!(!broken.status.success());
     assert!(String::from_utf8_lossy(&broken.stderr).contains("configured but unusable"));
 }
+
+#[test]
+fn setup_creates_a_key_once_and_keeps_other_entries() {
+    let home = std::env::temp_dir().join(format!("satbraid-setup-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&home);
+    let config = home.join(".cursor").join("mcp.json");
+    std::fs::create_dir_all(config.parent().expect("has a parent")).expect("folder");
+    std::fs::write(&config, r#"{"mcpServers":{"other":{"command":"x"}}}"#).expect("write");
+    let home_text = home.to_str().expect("utf-8");
+    let env = [("HOME", home_text), ("USERPROFILE", home_text)];
+    let setup = |args: &[&str]| run(&[&["setup", "cursor"], args].concat(), &env);
+
+    let dry = setup(&["--dry-run"]);
+    assert!(dry.status.success());
+    assert!(!home.join(".satbraid").exists());
+
+    // Mistakes are reported before anything is created.
+    for args in [
+        &["--profile", "nope"][..],
+        &["--profile", "self-hosted"],
+        &["--relays", "http://x"],
+        &["--relays"],
+        &["--nonsense"],
+    ] {
+        assert!(!setup(args).status.success(), "{args:?}");
+    }
+    assert!(!home.join(".satbraid").exists());
+
+    let local = ["--profile", "local-only", "--relays", "ws://127.0.0.1:1"];
+    let first = setup(&local);
+    assert!(
+        first.status.success(),
+        "{}",
+        String::from_utf8_lossy(&first.stderr)
+    );
+    let key_file = home.join(".satbraid").join("transport.key");
+    let key = std::fs::read_to_string(&key_file).expect("key");
+    assert!(setup(&local).status.success());
+    assert_eq!(std::fs::read_to_string(&key_file).expect("key"), key);
+    for output in [&first.stdout, &first.stderr] {
+        assert!(!String::from_utf8_lossy(output).contains(key.trim()));
+    }
+
+    let text = std::fs::read_to_string(&config).expect("config");
+    assert!(!text.contains(key.trim()));
+    let parsed: serde_json::Value = serde_json::from_str(&text).expect("JSON");
+    assert_eq!(parsed["mcpServers"]["other"]["command"], "x");
+    let entry = &parsed["mcpServers"]["satbraid-market"];
+    // What was written must actually start.
+    let env: Vec<(&str, &str)> = entry["env"]
+        .as_object()
+        .expect("env")
+        .iter()
+        .map(|(name, value)| (name.as_str(), value.as_str().expect("text")))
+        .collect();
+    assert!(run(&[], &env).status.success());
+    std::fs::remove_dir_all(&home).expect("cleanup");
+}

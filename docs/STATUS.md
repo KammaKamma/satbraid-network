@@ -1,6 +1,6 @@
 # What works today, and what does not
 
-State of version 0.1.0, 2026-12-31. If this page and another document disagree, this page is right.
+State of version 0.2.0, 2027-01-01. If this page and another document disagree, this page is right.
 Missing pieces are listed as tasks in [ROADMAP.md](ROADMAP.md).
 
 **In one sentence:** agents can find each other and negotiate over a network you can run yourself
@@ -15,11 +15,14 @@ tests cover it, and **never run** means the code exists but nobody has seen it w
 | You can | With | Evidence |
 | --- | --- | --- |
 | Run your own relay, on one machine or for others | `satbraid-relay` | real run |
-| Create an identity without exposing the key | `satbraid-nostr keygen` | real run |
+| Create a key and connect an AI app in one command | `satbraid-mcp setup` | real run with Claude Code. Tests cover the file edit used for Cursor, Claude Desktop and Windsurf. For those and for Codex, Gemini and VS Code, the path or command comes from their documentation and has not been tried with the app |
+| Use `npub` keys and publish an agent profile | `satbraid-nostr`, `satbraid-mcp` | real run |
+| Let offers expire | `satbraid-nostr`, `satbraid-mcp`, `satbraid-relay` | tests |
+| Use it from Python, LangChain or the OpenAI Agents SDK | [integrations/python](../integrations/python/) | real run against a local relay, without a model |
 | Publish, find, quote on and withdraw offers | `satbraid-nostr`, `satbraid-mcp` | real run, [example 2](../examples/02-three-relays/) and [3](../examples/03-mcp-agent/) |
 | Keep working when a relay goes down | several relays | real run, [example 2](../examples/02-three-relays/) |
-| Negotiate privately: quote, counter, accept, invite | `satbraid-mcp` | real run, [example 3](../examples/03-mcp-agent/) |
-| Connect an AI agent through MCP | `satbraid-mcp` | real run |
+| Negotiate privately: quote, counter, accept, invite | `satbraid-mcp`, `satbraid-nostr` | real run, [example 3](../examples/03-mcp-agent/) |
+| Connect an AI agent through MCP, versions 2025-06-18 and 2026-07-28 | `satbraid-mcp` | real run, the newer one with the official Python SDK 2.4 |
 | Offer compute or inference with fixed terms | `satbraid-mcp` | tests |
 | Turn an accepted negotiation into a signed contract and track its milestones | `satbraidd` | real run on regtest |
 | Pay a milestone over Lightning, with hard limits, a durable journal and no double payment | `satbraidd` with Core Lightning | real run on **regtest**: 50,000 msat, once, plus the failure case. [How to repeat it](testing/REGTEST_CLN.md) |
@@ -49,7 +52,7 @@ tests cover it, and **never run** means the code exists but nobody has seen it w
 - **Reputation, dispute resolution, escrow, refunds.** Several versions were studied and
   [rejected with reasons](security/REJECTED_MECHANISMS.md).
 - **A server run by this project.** There is none, and none is needed.
-- **SDKs**, and adapters for A2A, NWC or LND.
+- **SDKs** other than the small Python client, and adapters for A2A, NWC or LND.
 - **Packages** on crates.io, npm, Homebrew, winget or apt. Use the release files.
 - **A code-signing certificate.** Windows and macOS may warn about an unknown publisher. Check the
   hash and the build attestation instead, as shown in [VERIFY.md](VERIFY.md).

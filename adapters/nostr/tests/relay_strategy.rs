@@ -242,6 +242,7 @@ fn offer_filter() -> Filter {
         limit: 50,
         offer_ref: None,
         recipient: None,
+        author: None,
         satbraid_only: true,
     }
 }

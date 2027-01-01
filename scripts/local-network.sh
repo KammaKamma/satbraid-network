@@ -75,7 +75,7 @@ log "Starting a relay on $RELAY_URL (profile: dev)"
 # proves the plugin path is wired, not just unit-tested.
 SATBRAID_RELAY_PROFILE=dev \
 SATBRAID_RELAY_BIND="127.0.0.1:$PORT" \
-SATBRAID_RELAY_PLUGINS="kind-allowlist=1059,10002,30402,31987,31988;query-narrowing=100" \
+SATBRAID_RELAY_PLUGINS="kind-allowlist=0,1059,10002,30402,31987,31988;query-narrowing=100" \
   "$RELAY_BIN" >"$WORKDIR/relay.log" 2>&1 &
 RELAY_PID=$!
 

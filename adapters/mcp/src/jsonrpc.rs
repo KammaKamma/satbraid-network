@@ -20,6 +20,8 @@ pub mod error_code {
     pub const METHOD_NOT_FOUND: i64 = -32601;
     /// The request's `params` were missing a required field or had the wrong shape.
     pub const INVALID_PARAMS: i64 = -32602;
+    /// The request names an MCP version this server does not speak (MCP 2026-07-28).
+    pub const UNSUPPORTED_PROTOCOL_VERSION: i64 = -32022;
 }
 
 /// Builds a successful JSON-RPC 2.0 response to the request identified by `id`.

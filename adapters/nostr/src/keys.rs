@@ -23,7 +23,7 @@
 //!
 //! # No key generation, no key storage
 //!
-//! The secret arrives as 64 hex characters from configuration and is never written anywhere by
+//! The secret arrives as 64 hex characters, or as an `nsec1…`, from configuration and is never written anywhere by
 //! this crate. Generating one is deliberately out of scope: a key generator invites a key file,
 //! and where an agent's secrets live is `docs/security/WALLET_SECURITY.md`'s question, not an
 //! adapter's.
@@ -47,7 +47,10 @@ pub enum KeyError {
 impl core::fmt::Display for KeyError {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         match self {
-            Self::Hex(err) => write!(f, "secret key is not 64 hex characters: {err}"),
+            Self::Hex(err) => write!(
+                f,
+                "secret key is neither 64 hex characters nor an nsec: {err}"
+            ),
             Self::NotAValidSecretKey => write!(f, "bytes are not a valid secp256k1 secret key"),
         }
     }
@@ -65,16 +68,16 @@ pub struct TransportKey {
 }
 
 impl TransportKey {
-    /// Loads a key from 64 hex characters.
+    /// Loads a key from 64 hex characters or its NIP-19 `nsec1…` spelling.
     ///
     /// # Errors
     ///
     /// See [`KeyError`].
     pub fn from_hex(secret_hex: &str) -> Result<Self, KeyError> {
-        let bytes = decode_hex_32(secret_hex).map_err(KeyError::Hex)?;
-        let signing = SigningKey::from_bytes(&bytes).map_err(|_| KeyError::NotAValidSecretKey)?;
-        let public = signing.verifying_key().to_bytes().into();
-        Ok(Self { signing, public })
+        match crate::nip19::parse_nsec(secret_hex) {
+            Some(bytes) => Self::from_bytes(bytes),
+            None => Self::from_bytes(decode_hex_32(secret_hex).map_err(KeyError::Hex)?),
+        }
     }
 
     /// The x-only public key, which is what a Nostr event carries as its `pubkey`.

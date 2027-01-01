@@ -14,9 +14,9 @@ document first; the reasons matter there.
 | Publish the programs as Homebrew, winget, apt or Nix packages | `scripts/package.sh` | S |
 | Make two builds of the same commit identical | `scripts/package.sh`, `release.yml` | M |
 | Translate `AGENT_SETUP.md` | root | S |
-| Try the setup with an MCP client that is not in the table, and add it | `AGENT_SETUP.md` | S |
-| Pass a Nostr key as `npub`/`nsec`, not only hex | `adapters/nostr/src/keys.rs` | S |
-| Let `satbraid-nostr` send and read private messages, as the MCP server does | `adapters/nostr/src/bin` | M |
+| Run `satbraid-mcp setup` with Codex, Gemini, VS Code, Claude Desktop or Windsurf and report what happens; add a client that is missing | `adapters/mcp/src/setup.rs` | S |
+| A TypeScript client like the Python one | `integrations/` | S |
+| An example in which the delivery is wrong: what is recorded, and what only people can settle | `examples/` | M |
 | Run the Kata, Firecracker and Kubernetes gVisor sandbox tests on a machine with `/dev/kvm` | `adapters/desktop/tests/engines.rs` | S |
 
 ## Network
@@ -28,8 +28,9 @@ document first; the reasons matter there.
 | Async connections in the relay | One thread per connection stops at 1,000 | L |
 | Run the cluster on real machines and fix what breaks | Only tested in one process | M |
 | Send funding goals and pledges through relays | They only reach programs that share a file | M |
-| Expire offers after a time (NIP-40) | Offers stay until withdrawn | S |
 | Index search text in `crates/market` | Search scans every offer | M |
+| Requests: a buyer publishes what they need, a budget and how it will be checked, and sellers answer | Only sellers can publish today | M |
+| Readable text in the content field of an offer | Other Nostr applications show hex digits. Needs a format decision | M |
 | Register event kinds for quotes, or adopt existing ones | `31988` is provisional | M |
 | Tor support for relays and agents | Relays see the address of every client | M |
 
@@ -40,7 +41,9 @@ document first; the reasons matter there.
 | Offer Breez/Spark as a `rail` in `satbraidd` and pay once on regtest | The adapter exists and has never paid. Needs a Breez API key. [ADR-0049](ADR/0049-breez-external-signer-moves-custody-not-authority.md) | M |
 | Pay once through Ark on signet | Same; needs a signet Ark server. [ADR-0039](ADR/0039-ark-bark-integration-proposal.md) | M |
 | An LND rail | Many people run LND | M |
-| A signer program that shows a contract in plain words and signs it | The missing link between an agent and `satbraidd` | L |
+| Tell a seller why a payment was refused, with a few shared codes and without revealing the limit | "Too expensive" and "not allowed" look the same today. Decide first what each code gives away | M |
+| A record of a finished job that both sides signed and can export | History is lost when a relay deletes events | M |
+| A signer program that shows a contract or payment in plain words and signs it | The missing link between an agent and `satbraidd`. It has to separate what the agent claims from what `satbraidd` knows itself: earlier payments to the recipient, the running total, the result of the check. An agent must not write what its owner reads when deciding | L |
 | Rollback anchor and clock that live on another machine | Two open points of the [mainnet gate](security/MAINNET_GATE.md) | L |
 
 **Mainnet is not a task.** It needs every line of the [mainnet gate](security/MAINNET_GATE.md),
@@ -48,7 +51,7 @@ including an outside audit.
 
 ## Known advisories in dependencies
 
-As of 2026-12-31. `cargo deny check` in a directory shows the current list.
+As of 2027-01-01. `cargo deny check` in a directory shows the current list.
 
 | Advisory | Reaches | What it takes | Size |
 | --- | --- | --- | --- |

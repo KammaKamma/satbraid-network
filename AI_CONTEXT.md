@@ -94,7 +94,7 @@ Ten records with failure modes and revival conditions: `docs/security/REJECTED_M
 
 ## Current phase
 
-Version 0.1.0, pre-alpha. What works is in `docs/STATUS.md`, open work in `docs/ROADMAP.md`.
+Version 0.2.0, pre-alpha. What works is in `docs/STATUS.md`, open work in `docs/ROADMAP.md`.
 
 - **Decided (ADRs):** see `docs/ADR/`; each is one
   decision, append-only, never edit an old one, supersede instead.

@@ -70,3 +70,4 @@ __pycache__/
 # local tool config (machine-specific paths)
 .codex/
 /dist-release/
+__pycache__/

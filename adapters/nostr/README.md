@@ -194,8 +194,8 @@ previously unused by anything in this crate. It adds no new dependency: `k256`, 
   into `adapters/mcp` for live offer publishing and private negotiation message wrapping. Note that in single-process
   embeddings where the broker and key live in the same process as the tool surface, capability and replay
   enforcement are active on the live execution path, though full key process isolation remains future work.
-- **It does not generate or store keys.** The secret arrives from configuration and is never
-  written anywhere.
+- **The library does not pick or store a key by itself.** Only `keygen` and
+  `satbraid-mcp setup` create one, in a file. The secret is never written anywhere else.
 - **It does not persist.** Discovery reads what relays currently hold. There is no local index.
 
 ## Test coverage, and its limit

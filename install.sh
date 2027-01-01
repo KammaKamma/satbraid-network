@@ -1,17 +1,17 @@
 #!/bin/sh
 # Installs the SatBraid programs for Linux or macOS from a GitHub release.
 #
-#   curl -fsSL https://github.com/KammaKamma/satbraid-network/releases/download/v0.1.0/install.sh | sh
+#   curl -fsSL https://github.com/KammaKamma/satbraid-network/releases/download/v0.2.0/install.sh | sh
 #
 # What it does: downloads one archive and SHA256SUMS, refuses a mismatch, and copies the programs to
 # ~/.local/bin. It needs no root, edits no shell profile and starts nothing.
 #
-#   SATBRAID_VERSION   release tag to install          (default v0.1.0)
+#   SATBRAID_VERSION   release tag to install          (default v0.2.0)
 #   SATBRAID_BIN_DIR   where the programs go           (default ~/.local/bin)
 set -eu
 
 repo="KammaKamma/satbraid-network"
-version="${SATBRAID_VERSION:-v0.1.0}"
+version="${SATBRAID_VERSION:-v0.2.0}"
 bin_dir="${SATBRAID_BIN_DIR:-$HOME/.local/bin}"
 base="${SATBRAID_DOWNLOAD_BASE:-https://github.com/$repo/releases/download/$version}"
 

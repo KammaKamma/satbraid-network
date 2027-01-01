@@ -132,6 +132,7 @@ where
         limit: DISCOVERY_LIMIT,
         offer_ref: None,
         recipient: None,
+        author: None,
         // Relay lists are ordinary Nostr events published by anyone, not SatBraid events, so the
         // marketplace marker tag must not be required here.
         satbraid_only: false,

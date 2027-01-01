@@ -16,9 +16,11 @@ use satbraid_events::{BusinessEvent, EventLog, EventType};
 use satbraid_mcp::{McpServer, Store};
 use serde_json::Value;
 
-const USAGE: &str = "usage: satbraid-mcp [print-config | --version | --help]\n\
+const USAGE: &str = "usage: satbraid-mcp [setup <client> | print-config | --version | --help]\n\
 \n\
 Without arguments: an MCP server on stdin/stdout. Start it from an MCP client.\n\
+setup: create a key if there is none and register this server with a client, in one step;\n\
+`satbraid-mcp setup --help` lists the clients.\n\
 print-config: print a client configuration entry for this binary, carrying over the\n\
 SATBRAID_* variables that are set right now.\n\
 All variables: docs/CONFIGURATION.md";
@@ -37,6 +39,16 @@ fn main() -> ExitCode {
             return std::process::ExitCode::SUCCESS;
         }
         Some("print-config") => return print_config(),
+        Some("setup") => {
+            let arguments: Vec<String> = std::env::args().skip(2).collect();
+            return match satbraid_mcp::setup::run(&arguments) {
+                Ok(()) => ExitCode::SUCCESS,
+                Err(message) => {
+                    eprintln!("satbraid-mcp: {message}");
+                    ExitCode::FAILURE
+                }
+            };
+        }
         Some(other) => {
             eprintln!("satbraid-mcp: unexpected argument {other:?}\n{USAGE}");
             return std::process::ExitCode::FAILURE;

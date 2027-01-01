@@ -85,7 +85,7 @@ repository came to a default server. Set `SATBRAID_RELAY_CLUSTER_PEERS` yourself
 Four are built in, enabled by a `;`-separated spec:
 
 ```bash
-SATBRAID_RELAY_PLUGINS="kind-allowlist=1059,10002,30402,31987,31988;query-narrowing=100"
+SATBRAID_RELAY_PLUGINS="kind-allowlist=0,1059,10002,30402,31987,31988;query-narrowing=100"
 ```
 
 | Plugin | Arguments | Does |

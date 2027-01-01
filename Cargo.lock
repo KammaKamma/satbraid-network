@@ -422,7 +422,7 @@ dependencies = [
 
 [[package]]
 name = "satbraid-contracts"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "k256",
  "proptest",
@@ -432,7 +432,7 @@ dependencies = [
 
 [[package]]
 name = "satbraid-core"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "fs2",
  "k256",
@@ -449,7 +449,7 @@ dependencies = [
 
 [[package]]
 name = "satbraid-evidence"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "satbraid-protocol",
  "thiserror",
@@ -457,7 +457,7 @@ dependencies = [
 
 [[package]]
 name = "satbraid-market"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "k256",
  "satbraid-protocol",
@@ -469,7 +469,7 @@ dependencies = [
 
 [[package]]
 name = "satbraid-payments"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "k256",
  "satbraid-protocol",
@@ -481,14 +481,14 @@ dependencies = [
 
 [[package]]
 name = "satbraid-primitives"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "thiserror",
 ]
 
 [[package]]
 name = "satbraid-protocol"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "k256",
  "proptest",
@@ -499,7 +499,7 @@ dependencies = [
 
 [[package]]
 name = "satbraid-risk"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "k256",
  "proptest",
@@ -509,7 +509,7 @@ dependencies = [
 
 [[package]]
 name = "satbraid-verifier"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "satbraid-evidence",
  "satbraid-protocol",
@@ -518,7 +518,7 @@ dependencies = [
 
 [[package]]
 name = "satbraid-wallet-policy"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "proptest",
  "satbraid-protocol",

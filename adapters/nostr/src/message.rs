@@ -309,13 +309,49 @@ pub fn withdrawal_event_with_pubkey(
     }
 }
 
+/// NIP-40 tag name for the moment after which an event no longer applies.
+const TAG_EXPIRATION: &str = "expiration";
+
+/// Makes an event lapse at `expires_at` (Unix seconds), by NIP-40.
+///
+/// Relays that support it stop serving the event then, and [`current_offers_at`] stops listing it
+/// whatever the relay does. This is a property of the announcement, not of the offer: the offer id
+/// does not cover it, and no contract term follows from it.
+#[must_use]
+pub fn with_expiration(mut event: UnsignedEvent, expires_at: u64) -> UnsignedEvent {
+    event
+        .tags
+        .push(vec![TAG_EXPIRATION.to_owned(), expires_at.to_string()]);
+    event
+}
+
+/// When `event` lapses, if it says so. An unreadable value counts as no expiry, as NIP-40 leaves
+/// it undefined and hiding an offer over a typo would be worse than showing it.
+#[must_use]
+pub fn expiration(event: &SignedEvent) -> Option<u64> {
+    tag_value(event, TAG_EXPIRATION)?.parse().ok()
+}
+
+/// When an offer lapses, and whether that is the offering party's own word.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Expiry {
+    /// Unix seconds.
+    pub at: u64,
+    /// Whether the key that signed the event is the offering party. Anyone can republish someone
+    /// else's offer with a short expiry, so a caller holding its own copy must not drop it on a
+    /// stranger's word.
+    pub by_offering_party: bool,
+}
+
 /// What a set of events says once superseded ones are set aside.
 #[derive(Debug, Default)]
 pub struct CurrentOffers {
-    /// Offers whose author has not withdrawn them.
+    /// Offers whose author has not withdrawn them and which have not expired.
     pub live: Vec<Offer>,
-    /// Withdrawals, as (event author, offer id). The author is reported because a withdrawal binds
-    /// only its author: anyone can sign one naming someone else's offer.
+    /// When each live offer lapses, by offer id. Absent means it does not.
+    pub expiries: std::collections::BTreeMap<[u8; 32], Expiry>,
+    /// Withdrawn or expired offers, as (event author, offer id). The author is reported because this
+    /// binds only its author: anyone can sign an event naming someone else's offer.
     pub withdrawn: Vec<([u8; 32], OfferId)>,
     /// Why each remaining event was not usable.
     pub rejected: Vec<MessageError>,
@@ -325,9 +361,11 @@ pub struct CurrentOffers {
 ///
 /// Relays disagree: one that was offline during a withdrawal still serves the offer. So the newest
 /// event per author and offer wins here, whatever each relay kept. On equal timestamps withdrawal
-/// wins, because acting on a withdrawn offer costs more than missing a live one.
+/// wins, because acting on a withdrawn offer costs more than missing a live one. An offer whose
+/// newest event has expired by `now` is gone even if an older copy without an expiry is still
+/// around, because the newer one replaced it.
 #[must_use]
-pub fn current_offers(events: &[SignedEvent]) -> CurrentOffers {
+pub fn current_offers_at(events: &[SignedEvent], now: u64) -> CurrentOffers {
     let mut newest: std::collections::BTreeMap<([u8; 32], String), &SignedEvent> =
         std::collections::BTreeMap::new();
     let mut result = CurrentOffers::default();
@@ -347,7 +385,8 @@ pub fn current_offers(events: &[SignedEvent]) -> CurrentOffers {
             .or_insert(event);
     }
     for ((author, identifier), event) in newest {
-        if is_withdrawal(event) {
+        let expires_at = expiration(event);
+        if is_withdrawal(event) || expires_at.is_some_and(|at| at <= now) {
             match crate::hex::decode_hex_32(&identifier) {
                 Ok(id) => result.withdrawn.push((author, OfferId::from_bytes(id))),
                 Err(err) => result.rejected.push(MessageError::Hex(err)),
@@ -355,10 +394,59 @@ pub fn current_offers(events: &[SignedEvent]) -> CurrentOffers {
             continue;
         }
         match offer_from_event(event) {
-            Ok(offer) => result.live.push(offer),
+            Ok(offer) => {
+                let id = *offer.id().as_bytes();
+                let by_offering_party = offer.offering_party().as_bytes() == &author;
+                // The same offer can be listed by several keys. It is one offer, and the offering
+                // party's own listing decides how long it stands.
+                let known = result.live.contains(&offer);
+                if !known {
+                    result.live.push(offer);
+                }
+                if by_offering_party || !known {
+                    match expires_at {
+                        Some(at) => {
+                            let expiry = Expiry {
+                                at,
+                                by_offering_party,
+                            };
+                            result.expiries.insert(id, expiry);
+                        }
+                        None => {
+                            result.expiries.remove(&id);
+                        }
+                    }
+                } else if let Some(held) = result.expiries.get(&id).copied() {
+                    // Several strangers list it: it stands as long as the longest of them says.
+                    match expires_at {
+                        _ if held.by_offering_party => {}
+                        Some(at) => {
+                            let at = at.max(held.at);
+                            result.expiries.insert(id, Expiry { at, ..held });
+                        }
+                        None => {
+                            result.expiries.remove(&id);
+                        }
+                    }
+                }
+            }
             Err(err) => result.rejected.push(err),
         }
     }
+    // A stranger still listing an offer does not keep it alive once its own party took it down.
+    let CurrentOffers {
+        live,
+        expiries,
+        withdrawn,
+        ..
+    } = &mut result;
+    live.retain(|offer| {
+        let keep = !withdrawn.contains(&(*offer.offering_party().as_bytes(), offer.id()));
+        if !keep {
+            expiries.remove(offer.id().as_bytes());
+        }
+        keep
+    });
     result
 }
 
@@ -445,24 +533,74 @@ mod tests {
             vec![published.clone(), withdraw(&key(), 10)],
             vec![withdraw(&key(), 11), published.clone()],
         ] {
-            let current = current_offers(&events);
+            let current = current_offers_at(&events, 20);
             assert!(current.live.is_empty());
             assert_eq!(current.withdrawn, [(*key().public_key(), offer.id())]);
             assert!(current.rejected.is_empty());
         }
 
         // Published again later: live again.
-        let current = current_offers(&[withdraw(&key(), 9), published.clone()]);
+        let current = current_offers_at(&[withdraw(&key(), 9), published.clone()], 20);
         assert_eq!(current.live.len(), 1);
 
         // A stranger's withdrawal leaves the author's offer standing.
         let stranger = TransportKey::from_bytes([2; 32]).unwrap();
-        let current = current_offers(&[published, withdraw(&stranger, 99)]);
+        let current = current_offers_at(&[published, withdraw(&stranger, 99)], 20);
         assert_eq!(current.live.len(), 1);
         assert_eq!(current.withdrawn, [(*stranger.public_key(), offer.id())]);
 
         // A client that predates withdrawals sees no offer in the event.
         assert!(offer_from_event(&withdraw(&key(), 11)).is_err());
+    }
+
+    #[test]
+    fn an_expired_offer_is_gone_and_only_its_own_party_can_say_so() {
+        let party = TransportKey::from_bytes([3; 32]).unwrap();
+        let stranger = TransportKey::from_bytes([2; 32]).unwrap();
+        let agent = AgentId::from_bytes(*party.public_key());
+        let id = derive_offer_id(&agent, "a job", 1_000).unwrap();
+        let offer = Offer::new(id, agent, "a job".to_owned(), Msat::from_u64(1_000));
+        let list = |key: &TransportKey, at, expires_at: Option<u64>| {
+            let event = offer_event(&offer, key, at).unwrap();
+            match expires_at {
+                Some(expires_at) => with_expiration(event, expires_at),
+                None => event,
+            }
+            .sign(key)
+            .unwrap()
+        };
+        let own = |at| Expiry {
+            at,
+            by_offering_party: true,
+        };
+
+        let listed = [list(&party, 10, None), list(&party, 11, Some(50))];
+        let current = current_offers_at(&listed, 49);
+        assert_eq!(current.live.len(), 1);
+        assert_eq!(current.expiries.get(id.as_bytes()), Some(&own(50)));
+        // At that second it is over, although an older copy without an end is still around.
+        let current = current_offers_at(&listed, 50);
+        assert!(current.live.is_empty() && current.expiries.is_empty());
+        assert_eq!(current.withdrawn, [(*party.public_key(), id)]);
+
+        // A stranger can neither shorten a listing nor keep an ended one alive.
+        let short = list(&stranger, 99, Some(20));
+        let endless = list(&stranger, 99, None);
+        let current = current_offers_at(&[short.clone(), list(&party, 10, None)], 15);
+        assert_eq!(current.live.len(), 1);
+        assert!(current.expiries.is_empty());
+        let current = current_offers_at(&[endless, list(&party, 10, Some(50))], 49);
+        assert_eq!(current.live.len(), 1);
+        assert_eq!(current.expiries.get(id.as_bytes()), Some(&own(50)));
+        let current =
+            current_offers_at(&[list(&stranger, 99, None), list(&party, 9, Some(12))], 15);
+        assert!(current.live.is_empty());
+
+        // A stranger's listing alone still carries its own end, marked as such.
+        let current = current_offers_at(&[short], 15);
+        let expiry = current.expiries.get(id.as_bytes()).unwrap();
+        assert!(!expiry.by_offering_party);
+        assert_eq!(expiry.at, 20);
     }
 
     #[test]

@@ -12,7 +12,7 @@ Durations are in seconds, amounts in millisatoshi (1 sat = 1000 msat).
 | --- | --- | --- |
 | `SATBRAID_NOSTR_PROFILE` | none | `local-only`, `self-hosted`, `public-bootstrap` or `resilient`. Fills in only what you did not set. `satbraid-nostr profiles` explains each |
 | `SATBRAID_NOSTR_SECRET_FILE` | none | Key file from `satbraid-nostr keygen <file>`. On Linux and macOS it must be readable only by you |
-| `SATBRAID_NOSTR_SECRET` | none | The key itself, 64 hex characters. Prefer the file. Setting both is an error |
+| `SATBRAID_NOSTR_SECRET` | none | The key itself, 64 hex characters or `nsec1…`. Prefer the file. Setting both is an error |
 | `SATBRAID_NOSTR_RELAYS` | none | Comma-separated `wss://` or `ws://` addresses |
 | `SATBRAID_NOSTR_BOOTSTRAP` | five public relays | Used only when no relays are set. None is run by this project |
 | `SATBRAID_NOSTR_RELAY_DISCOVERY` | on | `1` or `0`: learn further relays through NIP-65 |
@@ -22,6 +22,8 @@ Durations are in seconds, amounts in millisatoshi (1 sat = 1000 msat).
 | `SATBRAID_NOSTR_ALLOW_UNROUTABLE` | off | `1` allows private and loopback addresses learned from the network. Leave it off outside a trusted network |
 
 ## MCP server: `satbraid-mcp`
+
+`satbraid-mcp setup <client>` writes the usual ones for you; `satbraid-mcp setup --help` shows its options.
 
 It also uses all variables above. If any of `PROFILE`, `RELAYS`, `SECRET` or `SECRET_FILE` is set and
 the configuration does not work, the server refuses to start.
@@ -46,7 +48,7 @@ the configuration does not work, the server refuses to start.
 | `SATBRAID_RELAY_MAX_CONNECTIONS` | `100` | At most 1,000 |
 | `SATBRAID_RELAY_MAX_STORE_EVENTS` | `10000` | At most 100,000 |
 | `SATBRAID_RELAY_MAX_STORE_BYTES` | `10485760` | At most 104,857,600 (100 MiB) |
-| `SATBRAID_RELAY_PLUGINS` | none | Extra restrictions, for example `kind-allowlist=1059,10002,30402,31987,31988;query-narrowing=100`. See [the relay guide](quickstart/relay.md#narrow-it-with-plugins) |
+| `SATBRAID_RELAY_PLUGINS` | none | Extra restrictions, for example `kind-allowlist=0,1059,10002,30402,31987,31988;query-narrowing=100`. See [the relay guide](quickstart/relay.md#narrow-it-with-plugins) |
 
 What each profile sets:
 

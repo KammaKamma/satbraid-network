@@ -218,6 +218,7 @@ fn an_offer_published_by_one_agent_is_discovered_and_quoted_by_another() {
             limit: 10,
             offer_ref: None,
             recipient: None,
+            author: None,
             satbraid_only: true,
         },
     );
@@ -257,6 +258,7 @@ fn an_offer_published_by_one_agent_is_discovered_and_quoted_by_another() {
             limit: 10,
             offer_ref: Some(encode_hex(offer.id().as_bytes())),
             recipient: None,
+            author: None,
             satbraid_only: true,
         },
     );
@@ -292,6 +294,7 @@ fn publishing_reaches_every_configured_relay_and_discovery_deduplicates() {
             limit: 10,
             offer_ref: None,
             recipient: None,
+            author: None,
             satbraid_only: true,
         },
     );
@@ -387,6 +390,7 @@ fn an_event_a_relay_tampered_with_is_dropped_not_returned() {
             limit: 10,
             offer_ref: None,
             recipient: None,
+            author: None,
             satbraid_only: true,
         },
     );
@@ -423,6 +427,7 @@ fn live_subscription_receives_stored_and_streamed_events() {
             limit: 10,
             offer_ref: None,
             recipient: None,
+            author: None,
             satbraid_only: true,
         },
     );
@@ -478,6 +483,7 @@ fn a_recipient_filter_narrows_to_events_tagging_that_key() {
             limit: 10,
             offer_ref: None,
             recipient: Some(recipient_wanted),
+            author: None,
             satbraid_only: false,
         },
     );

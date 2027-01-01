@@ -3,6 +3,7 @@
 //! Kept separate from `main.rs`'s stdio loop deliberately, so [`McpServer::handle`] is testable
 //! directly on `serde_json::Value` without a real subprocess or a real stdin/stdout pair.
 
+use std::collections::BTreeMap;
 use std::sync::Mutex;
 
 use satbraid_events::{BusinessEvent, EventLog, EventType};
@@ -21,13 +22,33 @@ use crate::inbox::InboxStore;
 use crate::jsonrpc::{error, error_code, success};
 use crate::store::Store;
 
+/// The version answered to clients that open with the `initialize` handshake.
 const PROTOCOL_VERSION: &str = "2025-06-18";
+/// The version served to clients that name it in each request instead. It has no handshake.
+const STATELESS_PROTOCOL_VERSION: &str = "2026-07-28";
+const META_PROTOCOL_VERSION: &str = "io.modelcontextprotocol/protocolVersion";
+const META_SERVER_INFO: &str = "io.modelcontextprotocol/serverInfo";
+/// How long a client may keep the tool list. It changes only with the program itself.
+const LIST_TTL_MS: u64 = 3_600_000;
+const INSTRUCTIONS: &str = "agent_status shows your own public key and connections. Tools act as you unless you name another party. Discovery: list_offers, search_offers, publish_offer, \
+                    withdraw_offer. Structured compute/inference lots: publish_service_offer, \
+                    search_service_offers. Private agent-to-agent negotiation (Nostr-configured servers \
+                    only): send_negotiation_message, check_negotiation_messages. This server has \
+                    no settlement authority whatsoever — it cannot move money, authorize a \
+                    payment, or accept a contract on any agent's behalf. An offer or negotiation \
+                    message here is a claim, not a verified capability (I-10, I-11). Contract and payment \
+                    tools (form_contract, open_contract, submit_contract_event, pay_invoice, \
+                    payment_status and the two signing-digest helpers) relay *requests* to a \
+                    separately configured satbraidd, which validates them; they never sign \
+                    anything, hold a key, or decide an economic outcome here.";
 const SERVER_NAME: &str = "satbraid-mcp";
 const SERVER_VERSION: &str = env!("CARGO_PKG_VERSION");
 
 const MAX_EVENT_BYTES: usize = 65_536;
 const MAX_INVITE_MESSAGE_LEN: usize = 1024;
 const MAX_POLL_LIMIT: u32 = 100;
+/// One year. An offer meant to stand longer is one nobody is looking after.
+const MAX_EXPIRY_HOURS: u64 = 8_760;
 
 /// Default capability ID for offer publishing.
 pub const CAP_PUBLISH_OFFER: u64 = 1;
@@ -106,6 +127,8 @@ fn default_inbox_from_env() -> InboxStore {
 /// client sends it: there is no wallet-policy, risk, payments, or core dependency to call into.
 pub struct McpServer {
     offers: Mutex<OfferIndex>,
+    /// When each offer in `offers` lapses, by offer id. Absent means it does not.
+    expiries: Mutex<BTreeMap<[u8; 32], u64>>,
     store: Store,
     inbox: InboxStore,
     /// Optional local business-event log. `None` means event emission is a documented no-op —
@@ -143,6 +166,7 @@ impl McpServer {
     pub fn new() -> Self {
         Self {
             offers: Mutex::new(OfferIndex::new()),
+            expiries: Mutex::new(BTreeMap::new()),
             store: Store::none(),
             inbox: default_inbox_from_env(),
             events: None,
@@ -229,6 +253,7 @@ impl McpServer {
         Ok(Self {
             kernel: crate::kernel::KernelBridge::from_env(),
             offers: Mutex::new(index),
+            expiries: Mutex::new(BTreeMap::new()),
             store,
             inbox,
             events,
@@ -277,11 +302,16 @@ impl McpServer {
     /// stderr and otherwise ignored: continuing to serve the last known-good state is better
     /// than failing every tool call because of one bad read.
     fn sync_from_store(&self) {
+        let now = current_unix_time();
+        let mut expiries = BTreeMap::new();
         let mut index = if self.store.is_active() {
-            match self.store.load() {
+            match self.store.load_listings() {
                 Ok(loaded) => {
                     let mut idx = OfferIndex::new();
-                    for offer in loaded {
+                    for crate::store::Listing { offer, expires_at } in loaded {
+                        if let Some(at) = expires_at {
+                            expiries.insert(*offer.id().as_bytes(), at);
+                        }
                         if let Err(err) = idx.publish(offer) {
                             eprintln!("satbraid-mcp: refused invalid stored offer: {err}");
                             return;
@@ -299,7 +329,17 @@ impl McpServer {
                 .offers
                 .lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner);
-            existing.clone()
+            let mut existing = existing.clone();
+            expiries.clone_from(
+                &self
+                    .expiries
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner),
+            );
+            for (id, _) in expiries.iter().filter(|(_, at)| **at <= now) {
+                existing.withdraw(OfferId::from_bytes(*id));
+            }
+            existing
         };
 
         // If Nostr transport is configured, query relays and incorporate discovered offers
@@ -312,10 +352,11 @@ impl McpServer {
                 limit: 100,
                 offer_ref: None,
                 recipient: None,
+                author: None,
                 satbraid_only: true,
             };
             let discovery = satbraid_nostr::client::collect(config, &filter);
-            let current = satbraid_nostr::message::current_offers(&discovery);
+            let current = satbraid_nostr::message::current_offers_at(&discovery, now);
             for (author, id) in current.withdrawn {
                 // A withdrawal binds only its author. Without this check anyone could remove
                 // anyone's offer from this index by naming its id.
@@ -327,9 +368,23 @@ impl McpServer {
                 }
             }
             for offer in current.live {
+                let id = *offer.id().as_bytes();
+                if let Some(expiry) = current.expiries.get(&id) {
+                    // A stranger's listing must not put an end to an offer already known here.
+                    if expiry.by_offering_party || !index.offers().any(|o| o.id() == offer.id()) {
+                        expiries.insert(id, expiry.at);
+                    }
+                }
                 let _ = index.publish(offer);
             }
         }
+        let listed: std::collections::BTreeSet<[u8; 32]> =
+            index.offers().map(|offer| *offer.id().as_bytes()).collect();
+        expiries.retain(|id, _| listed.contains(id));
+        *self
+            .expiries
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = expiries;
 
         let mut offers = self
             .offers
@@ -348,6 +403,55 @@ impl McpServer {
     #[must_use]
     pub fn handle(&self, message: &Value) -> Option<Value> {
         let id = message.get("id").cloned()?;
+        let requested = message
+            .get("params")
+            .and_then(|params| params.get("_meta"))
+            .and_then(|meta| meta.get(META_PROTOCOL_VERSION));
+        let discovers = message.get("method").and_then(Value::as_str) == Some("server/discover");
+        if requested.is_none() && !discovers {
+            return self.dispatch(id, message);
+        }
+        if let Some(requested) = requested {
+            if requested != STATELESS_PROTOCOL_VERSION {
+                let mut refusal = error(
+                    id,
+                    error_code::UNSUPPORTED_PROTOCOL_VERSION,
+                    "Unsupported protocol version",
+                );
+                refusal["error"]["data"] = json!({
+                    "supported": [STATELESS_PROTOCOL_VERSION, PROTOCOL_VERSION],
+                    "requested": requested,
+                });
+                return Some(refusal);
+            }
+        }
+        let mut response = if discovers {
+            success(
+                id,
+                json!({
+                    "supportedVersions": [STATELESS_PROTOCOL_VERSION, PROTOCOL_VERSION],
+                    "capabilities": { "tools": {} },
+                    "instructions": INSTRUCTIONS,
+                }),
+            )
+        } else {
+            self.dispatch(id, message)?
+        };
+        if let Some(result) = response.get_mut("result").and_then(Value::as_object_mut) {
+            result.insert("resultType".to_owned(), "complete".into());
+            result.insert(
+                "_meta".to_owned(),
+                json!({ META_SERVER_INFO: { "name": SERVER_NAME, "version": SERVER_VERSION } }),
+            );
+            if result.contains_key("tools") || discovers {
+                result.insert("ttlMs".to_owned(), LIST_TTL_MS.into());
+                result.insert("cacheScope".to_owned(), "private".into());
+            }
+        }
+        Some(response)
+    }
+
+    fn dispatch(&self, id: Value, message: &Value) -> Option<Value> {
         let Some(method) = message.get("method").and_then(Value::as_str) else {
             return Some(error(
                 id,
@@ -378,17 +482,7 @@ impl McpServer {
                 "protocolVersion": PROTOCOL_VERSION,
                 "capabilities": { "tools": {} },
                 "serverInfo": { "name": SERVER_NAME, "version": SERVER_VERSION },
-                "instructions": "Start with agent_status for your own public key. Discovery: list_offers, search_offers, publish_offer, \
-                    withdraw_offer. Structured compute/inference lots: publish_service_offer, \
-                    search_service_offers. Private agent-to-agent negotiation (Nostr-configured servers \
-                    only): send_negotiation_message, check_negotiation_messages. This server has \
-                    no settlement authority whatsoever — it cannot move money, authorize a \
-                    payment, or accept a contract on any agent's behalf. An offer or negotiation \
-                    message here is a claim, not a verified capability (I-10, I-11). Contract and payment \
-                    tools (form_contract, open_contract, submit_contract_event, pay_invoice, \
-                    payment_status and the two signing-digest helpers) relay *requests* to a \
-                    separately configured satbraidd, which validates them; they never sign \
-                    anything, hold a key, or decide an economic outcome here."
+                "instructions": INSTRUCTIONS
             }),
         )
     }
@@ -405,7 +499,10 @@ impl McpServer {
         let Some(name) = params.get("name").and_then(Value::as_str) else {
             return error(id, error_code::INVALID_PARAMS, "missing tool name");
         };
-        let arguments = params.get("arguments").cloned().unwrap_or(Value::Null);
+        let mut arguments = params.get("arguments").cloned().unwrap_or(Value::Null);
+        if let Err(reason) = self.resolve_keys(name, &mut arguments) {
+            return success(id, tool_error(&reason));
+        }
 
         let result = match name {
             "agent_status" => self.tool_agent_status(),
@@ -435,12 +532,58 @@ impl McpServer {
         success(id, result)
     }
 
+    /// Rewrites the public keys in the arguments of the offer and negotiation tools to the hex the
+    /// rest of this module works on: `npub1…` is decoded, `me` becomes this server's own key, and
+    /// the acting party defaults to it. Nothing is gained by naming another party, since the
+    /// relay-visible author and the sealing key are this server's either way.
+    fn resolve_keys(&self, tool: &str, arguments: &mut Value) -> Result<(), String> {
+        let acting_party = match tool {
+            "publish_offer" | "publish_service_offer" => Some("offering_party_hex"),
+            "send_negotiation_message" => {
+                match arguments.get("message_type").and_then(Value::as_str) {
+                    Some("quote") => Some("quoting_party_hex"),
+                    Some("counter") => Some("countering_party_hex"),
+                    Some("accept" | "withdraw") => Some("party_hex"),
+                    Some("invite") => Some("inviting_party_hex"),
+                    _ => None,
+                }
+            }
+            _ => return Ok(()),
+        };
+        let own = self
+            .nostr_config
+            .as_ref()
+            .map(|config| encode_hex(config.key().public_key()));
+        let Some(fields) = arguments.as_object_mut() else {
+            return Ok(());
+        };
+        if let (Some(party), Some(own)) = (acting_party, &own) {
+            fields.entry(party).or_insert_with(|| own.clone().into());
+        }
+        for name in acting_party.into_iter().chain(["recipient_hex"]) {
+            let Some(Value::String(text)) = fields.get_mut(name) else {
+                continue;
+            };
+            *text = if text == "me" {
+                own.clone().ok_or_else(|| {
+                    format!("{name}: this server has no key of its own (Nostr is not configured)")
+                })?
+            } else {
+                satbraid_nostr::nip19::parse_public_key(text)
+                    .map(|key| encode_hex(&key))
+                    .map_err(|err| format!("{name}: {err}"))?
+            };
+        }
+        Ok(())
+    }
+
     /// Reports the identity and connections in force. An agent needs its own public key to publish
     /// or negotiate, and otherwise has no way to learn it without being handed the key file.
     fn tool_agent_status(&self) -> Value {
         let nostr = self.nostr_config.as_ref().map(|config| {
             json!({
                 "public_key_hex": encode_hex(config.key().public_key()),
+                "npub": satbraid_nostr::nip19::npub(config.key().public_key()),
                 "relays": config.relays(),
                 "relays_required_per_publish": config.min_publish_success(),
             })
@@ -461,7 +604,7 @@ impl McpServer {
             .offers
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-        tool_text_result(&describe_offers(offers.offers()))
+        tool_text_result(&self.describe_offers(offers.offers()))
     }
 
     fn tool_search_offers(&self, arguments: &Value) -> Value {
@@ -473,7 +616,22 @@ impl McpServer {
             .offers
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-        tool_text_result(&describe_offers(offers.matching_description(query)))
+        tool_text_result(&self.describe_offers(offers.matching_description(query)))
+    }
+
+    fn describe_offers<'a>(&self, offers: impl Iterator<Item = &'a Offer>) -> String {
+        let expiries = self
+            .expiries
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let lines: Vec<String> = offers
+            .map(|offer| describe_offer(offer, expiries.get(offer.id().as_bytes()).copied()))
+            .collect();
+        if lines.is_empty() {
+            "No offers published.".to_owned()
+        } else {
+            lines.join("\n")
+        }
     }
 
     fn tool_publish_offer(&self, arguments: &Value) -> Value {
@@ -495,6 +653,19 @@ impl McpServer {
             return tool_error("offering_party_hex must be exactly 64 hex characters");
         };
         let offering_party = AgentId::from_bytes(agent_bytes);
+        let expires_at = match arguments.get("expires_in_hours") {
+            None | Some(Value::Null) => None,
+            Some(hours) => match hours.as_u64() {
+                Some(hours @ 1..=MAX_EXPIRY_HOURS) => {
+                    Some(current_unix_time().saturating_add(hours.saturating_mul(3_600)))
+                }
+                _ => {
+                    return tool_error(&format!(
+                        "expires_in_hours must be an integer from 1 to {MAX_EXPIRY_HOURS}"
+                    ))
+                }
+            },
+        };
 
         // A draft under a placeholder id, purely to derive the real self-certifying id from its
         // own body — the same two-step `Offer::new` -> `compute_id` -> `Offer::new` shape
@@ -535,10 +706,21 @@ impl McpServer {
             }
         };
         drop(offers);
+        {
+            let mut expiries = self
+                .expiries
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            match expires_at {
+                Some(at) => expiries.insert(*offer.id().as_bytes(), at),
+                None => expiries.remove(offer.id().as_bytes()),
+            };
+        }
 
+        let expiry = Some((offer.id(), expires_at));
         let publish_result = self
             .store
-            .modify::<_, _, crate::store::StoreError>(|offers_vec| {
+            .modify_with_expiry::<_, _, crate::store::StoreError>(expiry, |offers_vec| {
                 // Find existing index or append
                 if let Some(pos) = offers_vec.iter().position(|o| o.id() == offer.id()) {
                     offers_vec[pos] = offer.clone();
@@ -564,7 +746,12 @@ impl McpServer {
 
         // If Nostr is configured, publish to relays through NostrSignerBroker
         let relay_report = self.send_listing("publish_offer", CAP_PUBLISH_OFFER, |pubkey, now| {
-            satbraid_nostr::message::offer_event_with_pubkey(&offer, pubkey, now).ok()
+            let event =
+                satbraid_nostr::message::offer_event_with_pubkey(&offer, pubkey, now).ok()?;
+            Some(match expires_at {
+                Some(at) => satbraid_nostr::message::with_expiration(event, at),
+                None => event,
+            })
         });
 
         self.emit(BusinessEvent {
@@ -628,7 +815,9 @@ impl McpServer {
             job_id: None,
             action: action.to_owned(),
             event_kind: u64::from(unsigned.kind),
-            payload_hash: compute_payload_hash(unsigned.content.as_bytes()),
+            // Over the whole event, not its content: renewing an offer with a later expiry, or
+            // announcing it again after a relay lost it, repeats the content and is no replay.
+            payload_hash: compute_payload_hash(&unsigned.id()),
             recipient_pubkey: None,
             capability_id,
             expires_at: system_now
@@ -686,6 +875,7 @@ impl McpServer {
         self.tool_publish_offer(&json!({
             "offering_party_hex": arguments.get("offering_party_hex"),
             "price_msat": arguments.get("price_msat"),
+            "expires_in_hours": arguments.get("expires_in_hours"),
             "description": description,
         }))
     }
@@ -1043,6 +1233,7 @@ impl McpServer {
             limit: MAX_POLL_LIMIT,
             offer_ref: None,
             recipient: Some(recipient_pubkey),
+            author: None,
             satbraid_only: false,
         };
 
@@ -1103,7 +1294,7 @@ impl McpServer {
                         let message_type = negotiation_message_type_str(&message);
                         let sender_hex = encode_hex(&sender);
 
-                        lines.push(describe_negotiation_message(&message, &sender));
+                        lines.push(dm::describe(&message, &sender));
                         new_records.push(crate::inbox::InboxRecord {
                             event_id_hex: event_id_hex.clone(),
                             received_at: now,
@@ -1155,7 +1346,7 @@ impl McpServer {
     }
 }
 
-fn current_unix_time() -> u64 {
+pub(crate) fn current_unix_time() -> u64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map(|duration| duration.as_secs())
@@ -1313,57 +1504,6 @@ fn negotiation_message_type_str(msg: &NegotiationMessage) -> String {
     }
 }
 
-fn describe_negotiation_message(message: &NegotiationMessage, sender: &[u8; 32]) -> String {
-    let from = encode_hex(sender);
-    match message {
-        NegotiationMessage::Quote(quote) => format!(
-            "quote {} | offer={} | party={} | amount={}msat | from={from}",
-            encode_hex(quote.id().as_bytes()),
-            encode_hex(quote.offer().as_bytes()),
-            encode_hex(quote.quoting_party().as_bytes()),
-            quote.amount().to_u64(),
-        ),
-        NegotiationMessage::Counter(counter) => format!(
-            "counter {} | responds_to={} | party={} | amount={}msat | from={from}",
-            encode_hex(counter.id().as_bytes()),
-            encode_hex(counter.responds_to().as_bytes()),
-            encode_hex(counter.countering_party().as_bytes()),
-            counter.amount().to_u64(),
-        ),
-        NegotiationMessage::Accept(accept) => format!(
-            "accept {} | party={} | from={from}",
-            describe_negotiation_ref(accept.accepted()),
-            encode_hex(accept.accepting_party().as_bytes()),
-        ),
-        NegotiationMessage::Withdraw(withdraw) => format!(
-            "withdraw {} | party={} | from={from}",
-            describe_negotiation_ref(withdraw.withdrawn()),
-            encode_hex(withdraw.withdrawing_party().as_bytes()),
-        ),
-        NegotiationMessage::Invite {
-            inviting_party,
-            offer_ref,
-            message,
-        } => format!(
-            "invite | party={} | ref={} | \"{message}\" | from={from}",
-            encode_hex(inviting_party.as_bytes()),
-            offer_ref.map_or_else(|| "none".to_owned(), describe_negotiation_ref),
-        ),
-        // `NegotiationMessage` is `#[non_exhaustive]`: a future variant must not fail to compile
-        // here, and describing it as "unrecognized" is honest rather than a guess at its shape.
-        _ => "unrecognized negotiation message".to_owned(),
-    }
-}
-
-fn describe_negotiation_ref(reference: NegotiationRef) -> String {
-    match reference {
-        NegotiationRef::Offer(id) => format!("offer:{}", encode_hex(id.as_bytes())),
-        NegotiationRef::Proposal(id) => format!("proposal:{}", encode_hex(id.as_bytes())),
-        // `NegotiationRef` is `#[non_exhaustive]` too.
-        _ => "unrecognized reference".to_owned(),
-    }
-}
-
 fn tool_text_result(text: &str) -> Value {
     json!({ "content": [ { "type": "text", "text": text } ], "isError": false })
 }
@@ -1372,18 +1512,10 @@ fn tool_error(text: &str) -> Value {
     json!({ "content": [ { "type": "text", "text": text } ], "isError": true })
 }
 
-fn describe_offers<'a>(offers: impl Iterator<Item = &'a Offer>) -> String {
-    let lines: Vec<String> = offers.map(describe_offer).collect();
-    if lines.is_empty() {
-        "No offers published.".to_owned()
-    } else {
-        lines.join("\n")
-    }
-}
-
-fn describe_offer(offer: &Offer) -> String {
+fn describe_offer(offer: &Offer, expires_at: Option<u64>) -> String {
+    let expiry = expires_at.map_or_else(String::new, |at| format!(" | expires_unix={at}"));
     format!(
-        "{} | party={} | price={}msat | {}",
+        "{} | party={} | price={}msat{expiry} | {}",
         encode_hex(offer.id().as_bytes()),
         encode_hex(offer.offering_party().as_bytes()),
         offer.price().to_u64(),
@@ -1469,8 +1601,8 @@ fn tool_definitions() -> Value {
             "name": "agent_status",
             "title": "Show this agent's identity and connections",
             "description": "Returns this server's own public key, the relays it uses, and whether \
-                a payment host is configured. Call this first: publishing and negotiating need \
-                the public key. Never returns a secret.",
+                a payment host is configured. Give the npub or public key to agents that \
+                should contact this one. Never returns a secret.",
             "annotations": {"readOnlyHint": true, "openWorldHint": false},
             "inputSchema": { "type": "object", "properties": {} }
         },
@@ -1506,12 +1638,23 @@ fn tool_definitions() -> Value {
                 "properties": {
                     "offering_party_hex": {
                         "type": "string",
-                        "description": "32-byte AgentId as 64 lowercase hex characters"
+                        "description": "Who offers. Leave out for this agent itself. 64 hex characters, npub1… or \"me\""
                     },
                     "description": { "type": "string" },
-                    "price_msat": { "type": "integer", "minimum": 0 }
+                    "price_msat": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "description": "1000 msat = 1 sat"
+                    },
+                    "expires_in_hours": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": MAX_EXPIRY_HOURS,
+                        "description": "Stop listing the offer after this time. Recommended: \
+                            an offer without it stays listed until withdrawn"
+                    }
                 },
-                "required": ["offering_party_hex", "description", "price_msat"]
+                "required": ["description", "price_msat"]
             }
         },
         {
@@ -1539,11 +1682,12 @@ fn tool_definitions() -> Value {
             "inputSchema": {
                 "type": "object",
                 "properties": {
-                    "offering_party_hex": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
-                    "price_msat": {"type": "integer", "minimum": 0},
+                    "offering_party_hex": {"type": "string", "description": "Who offers. Leave out for this agent itself. 64 hex characters, npub1… or \"me\""},
+                    "price_msat": {"type": "integer", "minimum": 0, "description": "1000 msat = 1 sat"},
+                    "expires_in_hours": {"type": "integer", "minimum": 1, "maximum": MAX_EXPIRY_HOURS, "description": "Stop listing the offer after this time"},
                     "profile": service_profile_schema()
                 },
-                "required": ["offering_party_hex", "price_msat", "profile"]
+                "required": ["price_msat", "profile"]
             }
         },
         {
@@ -1610,8 +1754,8 @@ fn tool_definitions() -> Value {
                     },
                     "recipient_hex": {
                         "type": "string",
-                        "description": "Recipient's real x-only public key, 64 lowercase hex \
-                            characters"
+                        "description": "Recipient's public key: npub1… or 64 hex characters. \
+                            For a reply, use the from= value of the message received"
                     },
                     "offer_id_hex": {
                         "type": "string",
@@ -1619,7 +1763,7 @@ fn tool_definitions() -> Value {
                     },
                     "quoting_party_hex": {
                         "type": "string",
-                        "description": "quote only: the quoting AgentId"
+                        "description": "quote only: who quotes. Leave out for this agent itself"
                     },
                     "responds_to_hex": {
                         "type": "string",
@@ -1627,7 +1771,7 @@ fn tool_definitions() -> Value {
                     },
                     "countering_party_hex": {
                         "type": "string",
-                        "description": "counter only: the countering AgentId"
+                        "description": "counter only: who counters. Leave out for this agent itself"
                     },
                     "amount_msat": {
                         "type": "integer",
@@ -1647,11 +1791,11 @@ fn tool_definitions() -> Value {
                     },
                     "party_hex": {
                         "type": "string",
-                        "description": "accept/withdraw only: the accepting/withdrawing AgentId"
+                        "description": "accept/withdraw only: who does it. Leave out for this agent itself"
                     },
                     "inviting_party_hex": {
                         "type": "string",
-                        "description": "invite only: the inviting AgentId"
+                        "description": "invite only: who invites. Leave out for this agent itself"
                     },
                     "message": {
                         "type": "string",
@@ -1692,6 +1836,42 @@ mod tests {
     }
 
     #[test]
+    fn a_client_without_a_handshake_is_served_by_the_2026_07_28_rules() {
+        let server = McpServer::new();
+        let request = |method: &str, version: &str| {
+            server
+                .handle(
+                    &json!({ "jsonrpc": "2.0", "id": 7, "method": method, "params": {
+                    "name": "agent_status",
+                    "_meta": { META_PROTOCOL_VERSION: version,
+                        "io.modelcontextprotocol/clientCapabilities": {} } } }),
+                )
+                .unwrap()
+        };
+        for (method, listed) in [
+            ("server/discover", true),
+            ("tools/list", true),
+            ("tools/call", false),
+        ] {
+            let result = request(method, STATELESS_PROTOCOL_VERSION)["result"].clone();
+            assert_eq!(result["resultType"], "complete", "{method}");
+            assert_eq!(result["_meta"][META_SERVER_INFO]["name"], SERVER_NAME);
+            assert_eq!(result["ttlMs"].is_u64(), listed, "{method}");
+            assert_eq!(result["cacheScope"].is_string(), listed, "{method}");
+        }
+        let refusal = request("tools/list", "1900-01-01")["error"].clone();
+        assert_eq!(refusal["code"], -32022);
+        assert_eq!(refusal["data"]["requested"], "1900-01-01");
+        assert_eq!(refusal["data"]["supported"][0], STATELESS_PROTOCOL_VERSION);
+
+        // A client using the handshake sees none of this.
+        let plain = server
+            .handle(&json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/list" }))
+            .unwrap();
+        assert!(plain["result"].get("resultType").is_none());
+    }
+
+    #[test]
     fn agent_status_reports_the_public_key_and_never_the_secret() {
         let secret = "11".repeat(32);
         let config = satbraid_nostr::config::Config::new(
@@ -1711,6 +1891,117 @@ mod tests {
         let response = server.handle(&request).unwrap().to_string();
         assert!(response.contains(&public));
         assert!(!response.contains(&secret));
+    }
+
+    fn call(server: &McpServer, tool: &str, arguments: Value) -> (bool, String) {
+        let response = server
+            .handle(&json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/call",
+                "params": { "name": tool, "arguments": arguments } }))
+            .unwrap();
+        let result = &response["result"];
+        (
+            result["isError"] == true,
+            result["content"][0]["text"].as_str().unwrap().to_owned(),
+        )
+    }
+
+    #[test]
+    fn the_acting_party_defaults_to_this_agent_and_keys_may_be_npubs() {
+        let config = satbraid_nostr::config::Config::new(
+            vec!["ws://127.0.0.1:1".to_owned()],
+            &"11".repeat(32),
+        )
+        .unwrap();
+        let own = encode_hex(config.key().public_key());
+        let server =
+            McpServer::with_store_events_and_nostr(Store::none(), None, Some(config)).unwrap();
+        let other = satbraid_nostr::keys::TransportKey::from_bytes([2; 32]).unwrap();
+        let other_npub = satbraid_nostr::nip19::npub(other.public_key());
+
+        for (party, expected) in [
+            (None, own.clone()),
+            (Some("me"), own.clone()),
+            (Some(other_npub.as_str()), encode_hex(other.public_key())),
+        ] {
+            let mut arguments = json!({ "description": format!("{party:?}"), "price_msat": 1 });
+            if let Some(party) = party {
+                arguments["offering_party_hex"] = party.into();
+            }
+            let (failed, text) = call(&server, "publish_offer", arguments);
+            assert!(!failed, "{text}");
+            let offers = server.offers.lock().unwrap();
+            assert!(offers
+                .offers()
+                .any(|offer| offer.description() == format!("{party:?}")
+                    && encode_hex(offer.offering_party().as_bytes()) == expected));
+        }
+
+        let (failed, text) = call(
+            &server,
+            "send_negotiation_message",
+            json!({ "message_type": "invite", "recipient_hex": other_npub, "message": "hi" }),
+        );
+        assert!(!failed, "{text}");
+        assert!(text.contains(&encode_hex(other.public_key())), "{text}");
+        let typo = other_npub.replace("npub1", "npub1q");
+        let (failed, text) = call(
+            &server,
+            "send_negotiation_message",
+            json!({ "message_type": "invite", "recipient_hex": typo, "message": "hi" }),
+        );
+        assert!(
+            failed && text.contains("typing or copying mistake"),
+            "{text}"
+        );
+    }
+
+    #[test]
+    fn without_a_key_the_party_must_be_named() {
+        let server = McpServer::new();
+        let offer = |party: Option<&str>| {
+            let mut arguments = json!({ "description": "x", "price_msat": 1 });
+            if let Some(party) = party {
+                arguments["offering_party_hex"] = party.into();
+            }
+            call(&server, "publish_offer", arguments)
+        };
+        assert!(offer(None).0);
+        assert!(offer(Some("me")).1.contains("no key of its own"));
+        assert!(!offer(Some(&agent_hex())).0);
+    }
+
+    #[test]
+    fn an_offer_lapses_with_and_without_a_shared_file() {
+        for store in [
+            Store::none(),
+            Store::at(crate::store::scratch_path("lapse")),
+        ] {
+            let server = McpServer::with_store(store).unwrap();
+            let publish = |hours: Value| {
+                let arguments = json!({ "offering_party_hex": agent_hex(), "price_msat": 1,
+                    "description": "short lived", "expires_in_hours": hours });
+                call(&server, "publish_offer", arguments)
+            };
+            assert!(publish(json!(0)).0);
+            assert!(publish(json!(MAX_EXPIRY_HOURS + 1)).0);
+            assert!(!publish(json!(1)).0);
+            let listed = call(&server, "list_offers", json!({})).1;
+            assert!(listed.contains("expires_unix="), "{listed}");
+
+            // Publishing it again without an end removes the end.
+            assert!(!publish(Value::Null).0);
+            let listed = call(&server, "list_offers", json!({})).1;
+            assert!(listed.contains("short lived") && !listed.contains("expires_unix="));
+
+            if !server.store.is_active() {
+                assert!(!publish(json!(1)).0);
+                for at in server.expiries.lock().unwrap().values_mut() {
+                    *at = 1;
+                }
+                let listed = call(&server, "list_offers", json!({})).1;
+                assert_eq!(listed, "No offers published.");
+            }
+        }
     }
 
     #[test]

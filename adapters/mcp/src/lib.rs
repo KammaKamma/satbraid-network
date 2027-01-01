@@ -38,6 +38,7 @@ pub mod jsonrpc;
 /// Contract and payment tools over a `satbraidd` connection.
 pub mod kernel;
 pub mod server;
+pub mod setup;
 pub mod store;
 
 pub use inbox::InboxStore;
