@@ -33,3 +33,8 @@ scripts/package.sh x86_64-unknown-linux-musl
 ```
 
 Builds are not yet bit-for-bit reproducible, so your hash will differ.
+
+Keep that build to yourself. Cargo mixes the folder you built in into hashes inside the program, and no
+script can find those. The files on the release page are built on GitHub's machines, and
+`scripts/check_private.py` refuses a build that contains the home directory, user name, computer name or
+git e-mail of the machine, as text or as a hash.

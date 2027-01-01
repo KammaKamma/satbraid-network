@@ -112,7 +112,7 @@ jobs:
         with:
           persist-credentials: false
       - run: shellcheck -S warning install.sh scripts/*.sh examples/*/*.sh
-      - run: python3 -m unittest discover -s scripts -p lab_test.py
+      - run: python3 -m unittest discover -s scripts -p '*_test.py'
       - run: docker compose -f deploy/lab/compose.yml config --quiet
       - name: Container images build
         run: |

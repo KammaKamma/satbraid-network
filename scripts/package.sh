@@ -14,20 +14,11 @@ out="$root/dist-release"
 name="satbraid-$target"
 stage="$out/$name"
 
-# Compilers record source paths in panic messages and debug information. Remap them, so a build
-# never carries the home directory or user name of whoever ran it.
-cargo_home="${CARGO_HOME:-$HOME/.cargo}"
-rustup_home="${RUSTUP_HOME:-$HOME/.rustup}"
-native() { if command -v cygpath >/dev/null 2>&1; then cygpath -w "$1"; else printf '%s' "$1"; fi; }
-sep=$'\x1f'
-flags="--remap-path-prefix=$(native "$HOME")=/home"
-flags+="${sep}--remap-path-prefix=$(native "$cargo_home")=/cargo"
-flags+="${sep}--remap-path-prefix=$(native "$rustup_home")=/rustup"
-flags+="${sep}--remap-path-prefix=$(native "$root")=/satbraid"
+# shellcheck source=scripts/private_build.sh
+. "$root/scripts/private_build.sh"
 # A static C runtime, so Windows needs no separately installed redistributable.
 case "$target" in *windows-msvc) flags+="${sep}-Ctarget-feature=+crt-static" ;; esac
 export CARGO_ENCODED_RUSTFLAGS="$flags"
-export CARGO_PROFILE_RELEASE_STRIP=symbols
 export CARGO_PROFILE_RELEASE_LTO=thin
 
 exe=""
@@ -64,11 +55,9 @@ esac
 cp "$root/LICENSE" "$root/NOTICE" "$root/THIRD_PARTY_NOTICES.md" "$root/README.md" \
     "$root/AGENT_SETUP.md" "$stage/"
 
-# Fail rather than ship a file that names the person who built it.
-if [ -n "${HOME:-}" ] && [ "$HOME" != / ] && grep -rlaF -- "$HOME/" "$stage"; then
-    echo "error: the files above contain this machine's home directory" >&2
-    exit 1
-fi
+# Fail rather than ship a file that names the person who built it, hashed or not.
+python="$(command -v python3 || command -v python)"
+"$python" "$root/scripts/check_private.py" "$stage"
 
 cd "$out"
 case "$target" in
