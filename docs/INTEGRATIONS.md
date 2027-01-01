@@ -60,6 +60,20 @@ satbraid-nostr list-offers --settlement in-person
 
 In MCP it is the `settlement` argument of `publish_offer`, `publish_service_offer` and `search_offers`.
 
+### Say what happens when the work is wrong
+
+Also after 0.2.0, an offer can state its terms. The contract covers them, so both sides sign them:
+
+```bash
+satbraid-nostr publish-offer --complain-within 3d --redeliver 2 \
+  --fault "a page is missing or still in the original language" me "translate 5 pages" 90000
+```
+
+In MCP it is the `terms` argument of `publish_offer` and `publish_service_offer`, and `form_contract`
+shows the terms before anyone signs. Write a fault so that both sides can check it. If an offer has no
+terms, ask for them or choose smaller steps. SatBraid shows the terms; it does not judge who is right,
+and after the time limit nobody is paid automatically ([details](ADR/0063-terms-before-the-start.md)).
+
 To add a method of your own, name it under a domain you use and write down somewhere what both sides
 do. You need no permission and no new version. SatBraid shows and finds it, but pays only for
 `after-acceptance`; everything else is between the two of you, without protection. Do not publish the

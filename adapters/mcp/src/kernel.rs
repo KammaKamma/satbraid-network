@@ -362,8 +362,15 @@ fn tool_form_contract(arguments: &Value) -> Value {
                     })
                 })
                 .collect();
+            // The terms are only here: the daemon sees the digest of the description, not the text.
+            let terms = arguments
+                .get("offer")
+                .and_then(|offer| offer.get("description"))
+                .and_then(Value::as_str)
+                .map_or(Value::Null, crate::server::terms_json);
             text(&format!(
-                "{}\n\nBoth parties folding this same negotiation derive this identical contract \
+                "{}\n\nThe terms are words of the offering party, or null if the offer says nothing \
+                 about faults; signing the contract agrees to them. Both parties folding this same negotiation derive this identical contract \
                  id. Forming a contract authorizes nothing: it is agreed only once both the buyer \
                  and the seller have signed this exact body (ADR-0044).",
                 serde_json::to_string_pretty(&json!({
@@ -371,6 +378,7 @@ fn tool_form_contract(arguments: &Value) -> Value {
                     "buyer_hex": to_hex(contract.buyer().as_bytes()),
                     "seller_hex": to_hex(contract.seller().as_bytes()),
                     "milestones": milestones,
+                    "terms": terms,
                     "opening_event_signing_digest_hex": opening_digest,
                 }))
                 .unwrap_or_else(|_| "{}".to_owned())
@@ -881,9 +889,14 @@ mod tests {
             assert!(is_error(&refused), "{other}");
             assert!(body(&refused).contains("cannot carry out"));
         }
-        assert!(!is_error(&form(
-            "work [settlement: in-person, after-acceptance]"
-        )));
+        let plain = form("work [settlement: in-person, after-acceptance]");
+        assert!(!is_error(&plain) && body(&plain).contains("\"terms\": null"));
+        let agreed = form("work [terms: complain 48h, redeliver 1, fault: late]");
+        assert!(
+            body(&agreed).contains("\"complain_within_hours\": 48"),
+            "{}",
+            body(&agreed)
+        );
     }
 
     #[test]

@@ -101,16 +101,21 @@ class SatBraid:
         """This agent's own key and connections."""
         return json.loads(self.call("agent_status"))
 
-    def publish(self, description, price_sat, expires_in_hours=None, settlement=()):
+    def publish(self, description, price_sat, expires_in_hours=None, settlement=(),
+                terms=None):
         """Publishes an offer everyone can see. Read the relay count in the answer.
 
         settlement names the ways you can settle, such as ["after-acceptance", "in-person"].
+        terms says what happens when the work is wrong:
+        {"complain_within_hours": 72, "redeliveries": 2, "fault": "pages are missing"}.
         """
         arguments = {"description": description, "price_msat": _msat(price_sat)}
         if expires_in_hours is not None:
             arguments["expires_in_hours"] = expires_in_hours
         if settlement:
             arguments["settlement"] = list(settlement)
+        if terms:
+            arguments["terms"] = terms
         return self.call("publish_offer", **arguments)
 
     def withdraw(self, offer_id):

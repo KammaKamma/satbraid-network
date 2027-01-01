@@ -29,6 +29,7 @@
 //! coordinates, it never settles, and a reached threshold carries zero security weight. Its
 //! module docs say what that means in detail.
 //!
+//! [`terms`] does the same for what happens when the work is wrong.
 //! [`settlement`] reads and writes the settlement methods an offer states. They are claims like the
 //! rest of the offer.
 //!
@@ -46,6 +47,7 @@ pub mod index;
 pub mod pledge;
 pub mod service;
 pub mod settlement;
+pub mod terms;
 
 pub use index::{load_snapshot_bytes, OfferIndex, PublishError, PublishOutcome, MAX_OFFERS};
 pub use pledge::{

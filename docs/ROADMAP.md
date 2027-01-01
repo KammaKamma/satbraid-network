@@ -43,7 +43,7 @@ document first; the reasons matter there.
 | An LND rail | Many people run LND | M |
 | Tell a seller why a payment was refused, with a few shared codes and without revealing the limit | "Too expensive" and "not allowed" look the same today. Decide first what each code gives away | M |
 | A record of a finished job that both sides signed and can export | History is lost when a relay deletes events | M |
-| Agree before the start what counts as a fault, how long a complaint is possible and how often the seller may deliver again | Three redeliveries are fixed today. Stage 1b of [ADR-0060](ADR/0060-optional-two-of-three-escrow.md) | M |
+| A voluntary refund that names the contract and the original payment | A refund is an unrelated payment today. Stage 1c of [ADR-0060](ADR/0060-optional-two-of-three-escrow.md) | M |
 | The optional escrow: output, limits, then the whole flow on regtest | Stage 2 of the same proposal. Attack the proposal first; that helps as much as code | L |
 | A new way to settle: nearby devices, key for payment, lockers, barter | [Collected ideas](SETTLEMENT_IDEAS.md) with what each one proves | M |
 | Agree on one settlement method when an offer lists several | Quotes carry only an amount. [ADR-0059](ADR/0059-settlement-methods-are-an-open-list.md) | M |

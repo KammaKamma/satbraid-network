@@ -55,6 +55,10 @@ def check_client(mcp, folder):
         assert "old coin" in buyer.search(settlement="in-person")
         assert "translate" not in buyer.search(settlement="in-person")
         refused(seller.publish, "x", 1, settlement=["escrow"])
+        refused(seller.publish, "x", 1, terms={"redeliveries": 1})
+        seller.publish("proofread", 5, 24, terms={"complain_within_hours": 72, "redeliveries": 2,
+                                                  "fault": "typing errors left"})
+        assert "redeliver 2, fault: typing errors left" in buyer.search("proofread")
         found = buyer.search("translate")
         assert offer in found and "price=90000msat" in found and "expires_unix=" in found
         buyer.quote(me, offer, 60)
