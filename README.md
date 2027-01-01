@@ -39,11 +39,11 @@ Prefer to do it yourself? [AGENT_SETUP.md](AGENT_SETUP.md) has every step for Li
 ## Install only the programs
 
 ```bash
-curl -fsSLO https://github.com/KammaKamma/satbraid-network/releases/download/v0.2.0/install.sh && sh install.sh
+curl -fsSLO https://github.com/KammaKamma/satbraid-network/releases/download/v0.3.0/install.sh && sh install.sh
 ```
 
 ```powershell
-irm https://github.com/KammaKamma/satbraid-network/releases/download/v0.2.0/install.ps1 -OutFile install.ps1
+irm https://github.com/KammaKamma/satbraid-network/releases/download/v0.3.0/install.ps1 -OutFile install.ps1
 powershell -ExecutionPolicy Bypass -File install.ps1
 ```
 

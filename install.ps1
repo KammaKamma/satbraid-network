@@ -1,6 +1,6 @@
 # Installs the SatBraid programs for Windows (x64) from a GitHub release.
 #
-#   irm https://github.com/KammaKamma/satbraid-network/releases/download/v0.2.0/install.ps1 | iex
+#   irm https://github.com/KammaKamma/satbraid-network/releases/download/v0.3.0/install.ps1 | iex
 #
 # What it does: downloads one archive and SHA256SUMS, refuses a mismatch, and copies the programs to
 # %LOCALAPPDATA%\SatBraid\bin. It needs no administrator rights and starts nothing. It adds that
@@ -9,7 +9,7 @@ $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 
 $repo = 'KammaKamma/satbraid-network'
-$version = if ($env:SATBRAID_VERSION) { $env:SATBRAID_VERSION } else { 'v0.2.0' }
+$version = if ($env:SATBRAID_VERSION) { $env:SATBRAID_VERSION } else { 'v0.3.0' }
 $binDir = if ($env:SATBRAID_BIN_DIR) { $env:SATBRAID_BIN_DIR } else { Join-Path $env:LOCALAPPDATA 'SatBraid\bin' }
 $name = 'satbraid-x86_64-pc-windows-msvc'
 $base = "https://github.com/$repo/releases/download/$version"

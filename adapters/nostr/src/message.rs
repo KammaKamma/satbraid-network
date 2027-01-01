@@ -36,7 +36,7 @@
 //! `Offer` that comes out of [`offer_from_event`] is a claim, not a verified capability
 //! (I-10, I-11).
 
-use satbraid_market::settlement;
+use satbraid_market::{settlement, terms};
 use satbraid_protocol::encoding::{
     decode, encode, offer_from_value, offer_to_value, quote_from_value, quote_to_value,
 };
@@ -152,6 +152,7 @@ pub fn offer_event_with_pubkey(
 ) -> Result<UnsignedEvent, MessageError> {
     let bytes = encode(&offer_to_value(offer)).map_err(MessageError::Encode)?;
     let (text, methods) = settlement::split(offer.description());
+    let (text, _) = terms::split(text);
     let mut event = UnsignedEvent {
         pubkey: *pubkey,
         created_at,

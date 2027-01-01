@@ -15,6 +15,7 @@ use std::process::ExitCode;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use satbraid_market::settlement::{self, Handling, Method};
+use satbraid_market::terms::{self, Terms};
 use satbraid_nostr::client::{Filter, PublishOutcome, QueryOutcome};
 use satbraid_nostr::config::{Config, ENV_SECRET_FILE};
 use satbraid_nostr::discovery::{
@@ -108,6 +109,7 @@ fn run_command(
             let mut rest = args.get(1..).ok_or_else(usage)?;
             let mut lifetime = None;
             let mut methods = Vec::new();
+            let (mut complain, mut redeliver, mut fault) = (None, None, None);
             loop {
                 rest = match rest {
                     [flag, value, tail @ ..] if flag == "--expires-in" => {
@@ -122,14 +124,37 @@ fn run_command(
                             .map_err(|err| err.to_string())?;
                         tail
                     }
+                    [flag, value, tail @ ..] if flag == "--complain-within" => {
+                        complain = Some(parse_hours(value)?);
+                        tail
+                    }
+                    [flag, value, tail @ ..] if flag == "--redeliver" => {
+                        redeliver = Some(value.parse().map_err(|_| "--redeliver must be 0 to 3")?);
+                        tail
+                    }
+                    [flag, value, tail @ ..] if flag == "--fault" => {
+                        fault = Some(value);
+                        tail
+                    }
                     _ => break,
                 };
             }
             let [party, description, price] = rest else {
                 return Err(usage());
             };
+            let description = match (complain, redeliver, fault) {
+                (None, None, None) => description.clone(),
+                (Some(hours), Some(times), Some(fault)) => Terms::new(hours, times, fault)
+                    .and_then(|stated| terms::with_terms(description, &stated))
+                    .map_err(|err| err.to_string())?,
+                _ => {
+                    return Err(
+                        "--complain-within, --redeliver and --fault belong together".to_owned()
+                    )
+                }
+            };
             let description =
-                &settlement::with_methods(description, &methods).map_err(|err| err.to_string())?;
+                &settlement::with_methods(&description, &methods).map_err(|err| err.to_string())?;
             let party = AgentId::from_bytes(public_key(party, config)?);
             let price = Msat::from_u64(price.parse().map_err(|_| "price must be a number")?);
             // The id is derived from the body, so the offer is self-certifying: whoever receives
@@ -410,6 +435,15 @@ fn parse_lifetime(text: &str) -> Result<u64, String> {
         .ok_or_else(|| "expected a duration such as 30m, 12h or 7d".to_owned())
 }
 
+/// A time to complain in whole hours; `90m` is refused rather than rounded.
+fn parse_hours(text: &str) -> Result<u32, String> {
+    let seconds = parse_lifetime(text)?;
+    (seconds % 3_600 == 0)
+        .then_some(seconds / 3_600)
+        .and_then(|hours| u32::try_from(hours).ok())
+        .ok_or_else(|| "expected whole hours or days such as 12h or 3d".to_owned())
+}
+
 /// Makes text written by a stranger safe to print. Without this, an offer's description could
 /// carry terminal control sequences that rewrite or hide the lines around it.
 fn printable(text: &str) -> String {
@@ -653,6 +687,7 @@ fn usage() -> String {
         "\n",
         "offers, visible to everyone\n",
         "  publish-offer [--expires-in 7d] [--settlement <method>,<method>]\n",
+        "                [--complain-within 3d --redeliver 0-3 --fault <what counts as a fault>]\n",
         "                <key> <description> <price-msat>\n",
         "  withdraw-offer <offer-id>\n",
         "  list-offers [--settlement <method>]\n",

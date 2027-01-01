@@ -8,6 +8,7 @@ use std::sync::Mutex;
 
 use satbraid_events::{BusinessEvent, EventLog, EventType};
 use satbraid_market::settlement::{self, Method};
+use satbraid_market::terms::{self, Terms};
 use satbraid_market::{OfferIndex, PublishOutcome};
 use satbraid_nostr::dm::{self, NegotiationMessage};
 use satbraid_nostr::signer_broker::{
@@ -686,7 +687,14 @@ impl McpServer {
             Ok(methods) => methods,
             Err(message) => return tool_error(&message),
         };
-        let description = match settlement::with_methods(description, &methods) {
+        let description = match terms_argument(arguments).and_then(|stated| match stated {
+            Some(stated) => terms::with_terms(description, &stated).map_err(|err| err.to_string()),
+            None => Ok(description.to_owned()),
+        }) {
+            Ok(description) => description,
+            Err(message) => return tool_error(&message),
+        };
+        let description = match settlement::with_methods(&description, &methods) {
             Ok(description) => description,
             Err(err) => return tool_error(&err.to_string()),
         };
@@ -901,6 +909,7 @@ impl McpServer {
             "price_msat": arguments.get("price_msat"),
             "expires_in_hours": arguments.get("expires_in_hours"),
             "settlement": arguments.get("settlement"),
+            "terms": arguments.get("terms"),
             "description": description,
         }))
     }
@@ -964,6 +973,7 @@ impl McpServer {
                         .iter()
                         .map(Method::name)
                         .collect::<Vec<_>>(),
+                    "terms": terms_json(offer.description()),
                     "verified": false,
                 }))
             })
@@ -1592,6 +1602,59 @@ fn settlement_argument(arguments: &Value) -> Result<Vec<Method>, String> {
     }
 }
 
+/// The terms an agent wants to state. All three parts belong together.
+fn terms_argument(arguments: &Value) -> Result<Option<Terms>, String> {
+    let stated = match arguments.get("terms") {
+        None | Some(Value::Null) => return Ok(None),
+        Some(stated) => stated,
+    };
+    let number = |name: &str| {
+        stated
+            .get(name)
+            .and_then(Value::as_u64)
+            .ok_or_else(|| format!("terms.{name} must be a whole number"))
+    };
+    let fault = stated
+        .get("fault")
+        .and_then(Value::as_str)
+        .ok_or("terms.fault must say what counts as a fault")?;
+    Terms::new(
+        u32::try_from(number("complain_within_hours")?).unwrap_or(u32::MAX),
+        u8::try_from(number("redeliveries")?).unwrap_or(u8::MAX),
+        fault,
+    )
+    .map(Some)
+    .map_err(|err| err.to_string())
+}
+
+/// The terms a description states, or null if it says nothing.
+pub(crate) fn terms_json(description: &str) -> Value {
+    terms::stated_terms(description).map_or(Value::Null, |stated| {
+        json!({
+            "complain_within_hours": stated.complain_hours(),
+            "redeliveries": stated.redeliveries(),
+            "fault": stated.fault(),
+        })
+    })
+}
+
+fn terms_schema() -> Value {
+    json!({
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+            "complain_within_hours": {"type": "integer", "minimum": 1,
+                "maximum": terms::MAX_COMPLAIN_HOURS},
+            "redeliveries": {"type": "integer", "minimum": 0, "maximum": terms::MAX_REDELIVERIES},
+            "fault": {"type": "string", "minLength": 1, "maxLength": terms::MAX_FAULT_BYTES,
+                "description": "What counts as a fault, so that both sides can check it"}
+        },
+        "required": ["complain_within_hours", "redeliveries", "fault"],
+        "description": "What happens when the work is wrong. Part of the contract both sides sign. \
+            A passed time limit pays and blames nobody."
+    })
+}
+
 fn settlement_schema() -> Value {
     json!({
         "type": "array",
@@ -1718,7 +1781,8 @@ fn tool_definitions() -> Value {
                         "description": "Stop listing the offer after this time. Recommended: \
                             an offer without it stays listed until withdrawn"
                     },
-                    "settlement": settlement_schema()
+                    "settlement": settlement_schema(),
+                    "terms": terms_schema()
                 },
                 "required": ["description", "price_msat"]
             }
@@ -1752,7 +1816,8 @@ fn tool_definitions() -> Value {
                     "price_msat": {"type": "integer", "minimum": 0, "description": "1000 msat = 1 sat"},
                     "expires_in_hours": {"type": "integer", "minimum": 1, "maximum": MAX_EXPIRY_HOURS, "description": "Stop listing the offer after this time"},
                     "profile": service_profile_schema(),
-                    "settlement": settlement_schema()
+                    "settlement": settlement_schema(),
+                    "terms": terms_schema()
                 },
                 "required": ["price_msat", "profile"]
             }
@@ -1970,6 +2035,46 @@ mod tests {
             result["isError"] == true,
             result["content"][0]["text"].as_str().unwrap().to_owned(),
         )
+    }
+
+    #[test]
+    fn offers_state_terms_and_half_stated_terms_are_refused() {
+        let server = McpServer::new();
+        let publish = |terms: Value| {
+            call(
+                &server,
+                "publish_offer",
+                json!({ "offering_party_hex": "aa".repeat(32), "description": "a job",
+                    "price_msat": 1, "settlement": ["after-acceptance"], "terms": terms }),
+            )
+        };
+        let good =
+            json!({ "complain_within_hours": 72, "redeliveries": 2, "fault": "pages missing" });
+        assert!(!publish(good.clone()).0);
+        let (_, listed) = call(&server, "search_offers", json!({ "query": "" }));
+        assert!(
+            listed.contains(
+                "a job [terms: complain 72h, redeliver 2, fault: pages missing] \
+                 [settlement: after-acceptance]"
+            ),
+            "{listed}"
+        );
+        for (key, value) in [
+            ("fault", Value::Null),
+            ("fault", json!("x]")),
+            ("redeliveries", json!(4)),
+            ("redeliveries", json!(260)),
+            ("complain_within_hours", json!(0)),
+            ("complain_within_hours", json!(-1)),
+        ] {
+            let mut bad = good.clone();
+            bad[key] = value.clone();
+            assert!(publish(bad).0, "{key} {value}");
+        }
+        assert_eq!(
+            satbraid_market::terms::MAX_REDELIVERIES,
+            satbraid_contracts::state::MAX_REDELIVERIES
+        );
     }
 
     #[test]

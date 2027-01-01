@@ -391,7 +391,7 @@ dependencies = [
 
 [[package]]
 name = "satbraid-contracts"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "satbraid-protocol",
  "thiserror",
@@ -399,7 +399,7 @@ dependencies = [
 
 [[package]]
 name = "satbraid-core"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "fs2",
  "satbraid-contracts",
@@ -413,7 +413,7 @@ dependencies = [
 
 [[package]]
 name = "satbraid-lightning"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "bitcoin",
  "k256",
@@ -431,7 +431,7 @@ dependencies = [
 
 [[package]]
 name = "satbraid-payments"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "satbraid-protocol",
  "satbraid-risk",
@@ -442,14 +442,14 @@ dependencies = [
 
 [[package]]
 name = "satbraid-primitives"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "thiserror",
 ]
 
 [[package]]
 name = "satbraid-protocol"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "k256",
  "satbraid-primitives",
@@ -459,7 +459,7 @@ dependencies = [
 
 [[package]]
 name = "satbraid-risk"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "satbraid-protocol",
  "thiserror",
@@ -467,7 +467,7 @@ dependencies = [
 
 [[package]]
 name = "satbraid-wallet-policy"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "satbraid-protocol",
  "satbraid-risk",

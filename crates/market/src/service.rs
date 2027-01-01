@@ -171,8 +171,8 @@ impl ServiceProfile {
         if description.len() > MAX_PROFILE_BYTES {
             return Err(ServiceError::Invalid("profile size"));
         }
-        // A settlement list may follow the profile (`crate::settlement`); it is not part of it.
-        let (json, _) = crate::settlement::split(description);
+        // Terms and a settlement list may follow the profile; they are not part of it.
+        let (json, _) = crate::terms::split(crate::settlement::split(description).0);
         let profile: Self = serde_json::from_str(json)?;
         // Ensure normalization cannot expand a near-limit input beyond the wire profile limit
         // (for example, an omitted optional model field serializes explicitly as null).

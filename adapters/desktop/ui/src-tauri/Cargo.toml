@@ -6,7 +6,7 @@
 [package]
 name = "satbraid-desktop-ui"
 description = "Tauri UI shell for SatBraid Desktop. Thin: every real decision (policy, sandbox, IPC) lives in satbraid-desktop; this crate only exposes it to a webview."
-version = "0.2.0"
+version = "0.3.0"
 edition = "2021"
 rust-version = "1.75"
 license = "Apache-2.0"

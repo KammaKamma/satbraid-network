@@ -7,7 +7,7 @@
 [package]
 name = "satbraid-desktop"
 description = "Capability-lease policy engine and authenticated local IPC skeleton for the SatBraid desktop control plane. No UI, no sandbox, no wallet wiring yet."
-version = "0.2.0"
+version = "0.3.0"
 edition = "2021"
 rust-version = "1.75"
 license = "Apache-2.0"

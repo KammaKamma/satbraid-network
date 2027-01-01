@@ -92,7 +92,7 @@ dependencies = [
 
 [[package]]
 name = "satbraid-dashboard"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "satbraid-events",
  "serde",
@@ -101,7 +101,7 @@ dependencies = [
 
 [[package]]
 name = "satbraid-events"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "fd-lock",
  "serde",

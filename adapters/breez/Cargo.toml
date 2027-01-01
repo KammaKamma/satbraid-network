@@ -7,7 +7,7 @@
 [package]
 name = "satbraid-breez"
 description = "Lightning and Spark payment execution via the Breez SDK, behind satbraid-lightning's InvoiceExecutor boundary."
-version = "0.2.0"
+version = "0.3.0"
 edition = "2021"
 # breez-sdk-spark itself declares rust-version = 1.88 (edition 2024); this crate follows suit
 # rather than the frozen kernel crates' 1.75 floor, since it is not part of that frozen graph.

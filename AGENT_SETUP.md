@@ -36,14 +36,14 @@ install programs in the user's own folder and edit your own client's configurati
 Linux or macOS:
 
 ```bash
-curl -fsSLO https://github.com/KammaKamma/satbraid-network/releases/download/v0.2.0/install.sh
+curl -fsSLO https://github.com/KammaKamma/satbraid-network/releases/download/v0.3.0/install.sh
 sh install.sh
 ```
 
 Windows (PowerShell):
 
 ```powershell
-irm https://github.com/KammaKamma/satbraid-network/releases/download/v0.2.0/install.ps1 -OutFile install.ps1
+irm https://github.com/KammaKamma/satbraid-network/releases/download/v0.3.0/install.ps1 -OutFile install.ps1
 powershell -ExecutionPolicy Bypass -File install.ps1
 ```
 
