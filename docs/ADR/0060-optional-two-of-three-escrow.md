@@ -1,7 +1,8 @@
 # ADR 0060: Complaints, redelivery and an optional two-of-three escrow (proposal)
 
 - Status: **Proposed.** The direction is an owner decision (2027-01-01): check first, then pay, and an
-  escrow for those who want one. **None of it is built**, and nothing here authorizes code that
+  escrow for those who want one. Stage 1a is built ([ADR-0061](0061-redelivery-after-a-complaint.md)),
+  **nothing else is**, and nothing here authorizes code that
   moves money. Each stage below needs its own review.
 - Builds on: ADR-0011, ADR-0029, ADR-0030, ADR-0047, ADR-0059.
 - Model: `python3 scripts/models/escrow_model.py`. It is small; read its header for what it leaves out.
@@ -12,7 +13,7 @@ What happens today when the work is wrong:
 
 - The buyer has not paid yet, because payment needs acceptance. So the buyer needs no refund in the
   usual case. The seller carries the risk: the buyer already has the files.
-- `MilestoneDisputed` is a dead end. The seller cannot deliver again and the buyer cannot accept later.
+- `MilestoneDisputed` was a dead end until ADR-0061: no second delivery, no later acceptance.
 - There is no time limit for complaints, and a refund after payment does not exist.
 
 Earlier research rejected every *automatic* compensation: witnesses who redo the work, a share of the

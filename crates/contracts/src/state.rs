@@ -18,6 +18,12 @@ use thiserror::Error;
 
 use crate::event::{ContractEvent, EventKind};
 
+/// How often a seller may deliver one milestone again after a complaint (ADR-0061).
+///
+/// A maximum, never an obligation: delivering again is always the seller's own decision. It is the
+/// same for every contract until contracts can carry agreed terms.
+pub const MAX_REDELIVERIES: u8 = 3;
+
 /// The liveness state of one milestone.
 ///
 /// No variant carries a fault, guilt, or punitive payload — see I-9 and
@@ -33,7 +39,8 @@ pub enum MilestoneState {
     Delivered,
     /// The buyer has accepted it.
     Accepted,
-    /// The buyer has disputed it. Not a fraud finding — see the module docs.
+    /// The buyer has disputed it. Not a fraud finding — see the module docs. Not final either: the
+    /// seller may deliver again up to [`MAX_REDELIVERIES`] times, and the buyer may still accept.
     Disputed,
     /// A party reported that its deadline passed. Not a fraud finding, and not final.
     TimedOut,
@@ -53,6 +60,8 @@ pub struct ContractState {
     /// event log; never compared against the milestone's own agreed `DeliverableRef` here, since
     /// that comparison is verification and has its own role gate.
     delivered: BTreeMap<MilestoneId, DeliverableRef>,
+    /// How often each milestone was delivered again after a dispute. No entry means never.
+    redeliveries: BTreeMap<MilestoneId, u8>,
     cancelled: bool,
 }
 
@@ -93,6 +102,13 @@ impl ContractState {
     #[must_use]
     pub fn delivered_digest(&self, id: MilestoneId) -> Option<DeliverableRef> {
         self.delivered.get(&id).copied()
+    }
+
+    /// How often `id` was delivered again after the buyer disputed it, at most
+    /// [`MAX_REDELIVERIES`]. Zero for a milestone this contract does not have.
+    #[must_use]
+    pub fn redeliveries(&self, id: MilestoneId) -> u8 {
+        self.redeliveries.get(&id).copied().unwrap_or(0)
     }
 }
 
@@ -200,6 +216,13 @@ pub enum TransitionError {
     /// state in [`ContractState`]'s `BTreeMap`, discarding one milestone's distinct amount.
     #[error("contract has two milestones with the same id {0:?}")]
     DuplicateMilestoneId(MilestoneId),
+    /// The seller already delivered this milestone again [`MAX_REDELIVERIES`] times.
+    #[error("milestone {0:?} was already delivered again {MAX_REDELIVERIES} times")]
+    NoRedeliveriesLeft(MilestoneId),
+    /// A verifier reported on a milestone the buyer has disputed before. After a complaint only the
+    /// buyer can accept (ADR-0061).
+    #[error("the buyer disputed milestone {0:?}, so only the buyer can accept it")]
+    OnlyBuyerAcceptsAfterDispute(MilestoneId),
 }
 
 /// A contract's event log: the fold, exposed as an incrementally-applied state machine.
@@ -265,6 +288,7 @@ impl ContractLog {
                     last_sequence: event.sequence(),
                     milestones,
                     delivered: BTreeMap::new(),
+                    redeliveries: BTreeMap::new(),
                     cancelled: false,
                 }
             }
@@ -305,8 +329,20 @@ impl ContractLog {
                         require_milestone_state(
                             current,
                             *id,
-                            &[MilestoneState::Pending, MilestoneState::TimedOut],
+                            &[
+                                MilestoneState::Pending,
+                                MilestoneState::TimedOut,
+                                MilestoneState::Disputed,
+                            ],
                         )?;
+                        if current.milestone_state(*id) == Some(MilestoneState::Disputed) {
+                            let count = current
+                                .redeliveries(*id)
+                                .checked_add(1)
+                                .filter(|count| *count <= MAX_REDELIVERIES)
+                                .ok_or(TransitionError::NoRedeliveriesLeft(*id))?;
+                            next.redeliveries.insert(*id, count);
+                        }
                         next.milestones.insert(*id, MilestoneState::Delivered);
                         // Recorded, not judged. Comparing this against the milestone's agreed
                         // deliverable is verification (ADR-0011's gated transition), not delivery.
@@ -314,7 +350,11 @@ impl ContractLog {
                     }
                     EventKind::MilestoneAccepted(id) => {
                         require_role(&current.contract, event.author(), PartyRole::Buyer)?;
-                        require_milestone_state(current, *id, &[MilestoneState::Delivered])?;
+                        require_milestone_state(
+                            current,
+                            *id,
+                            &[MilestoneState::Delivered, MilestoneState::Disputed],
+                        )?;
                         next.milestones.insert(*id, MilestoneState::Accepted);
                     }
                     EventKind::MilestoneDisputed(id) => {
@@ -325,6 +365,11 @@ impl ContractLog {
                     EventKind::MilestoneVerified(id, verdict) => {
                         require_configured_verifier(&current.contract, event.author())?;
                         require_milestone_state(current, *id, &[MilestoneState::Delivered])?;
+                        // A complaint stops automatic acceptance for good. Otherwise a seller and a
+                        // verifier could deliver again and settle over the buyer's objection.
+                        if current.redeliveries(*id) > 0 {
+                            return Err(TransitionError::OnlyBuyerAcceptsAfterDispute(*id));
+                        }
                         // `require_milestone_state` above already confirmed `id` names a real
                         // milestone, so this `find` cannot come back empty.
                         let milestone = current
@@ -452,7 +497,7 @@ fn require_milestone_state(
 #[cfg(test)]
 #[allow(clippy::unwrap_used)]
 mod tests {
-    use super::{ContractLog, MilestoneState, TransitionError};
+    use super::{ContractLog, MilestoneState, TransitionError, MAX_REDELIVERIES};
     use crate::event::{ContractEvent, EventKind};
     use satbraid_protocol::{
         AgentId, ContentDigest, Contract, ContractId, Deadline, DeliverableRef,
@@ -819,6 +864,168 @@ mod tests {
                 required: satbraid_protocol::PartyRole::Buyer
             })
         );
+    }
+
+    fn disputed_log(contract: &Contract) -> ContractLog {
+        let id = MilestoneId::from_u32(0);
+        let mut log = ContractLog::new();
+        log.apply(&opened(contract, 1, BUYER())).unwrap();
+        log.apply(&event(
+            contract,
+            2,
+            SELLER(),
+            EventKind::MilestoneDelivered(id, delivered(1)),
+        ))
+        .unwrap();
+        log.apply(&event(
+            contract,
+            3,
+            BUYER(),
+            EventKind::MilestoneDisputed(id),
+        ))
+        .unwrap();
+        log
+    }
+
+    #[test]
+    fn a_disputed_milestone_can_be_delivered_again_up_to_the_maximum() {
+        let contract = sample_contract();
+        let id = MilestoneId::from_u32(0);
+        let mut log = disputed_log(&contract);
+        let mut sequence = 3;
+        for round in 1..=MAX_REDELIVERIES {
+            sequence += 1;
+            log.apply(&event(
+                &contract,
+                sequence,
+                SELLER(),
+                EventKind::MilestoneDelivered(id, delivered(10 + round)),
+            ))
+            .unwrap();
+            let state = log.state().unwrap();
+            assert_eq!(state.redeliveries(id), round);
+            assert_eq!(state.delivered_digest(id), Some(delivered(10 + round)));
+            sequence += 1;
+            log.apply(&event(
+                &contract,
+                sequence,
+                BUYER(),
+                EventKind::MilestoneDisputed(id),
+            ))
+            .unwrap();
+        }
+
+        let before = log.state().cloned();
+        let result = log.apply(&event(
+            &contract,
+            sequence + 1,
+            SELLER(),
+            EventKind::MilestoneDelivered(id, delivered(99)),
+        ));
+        assert_eq!(result, Err(TransitionError::NoRedeliveriesLeft(id)));
+        assert_eq!(log.state().cloned(), before);
+
+        // The buyer can still take the work as it is.
+        log.apply(&event(
+            &contract,
+            sequence + 1,
+            BUYER(),
+            EventKind::MilestoneAccepted(id),
+        ))
+        .unwrap();
+    }
+
+    #[test]
+    fn only_the_buyer_can_accept_a_disputed_milestone() {
+        let contract = sample_contract();
+        let id = MilestoneId::from_u32(0);
+        for (author, expected) in [
+            (
+                SELLER(),
+                TransitionError::WrongRole {
+                    required: PartyRole::Buyer,
+                },
+            ),
+            (STRANGER(), TransitionError::NotAParty),
+        ] {
+            let mut log = disputed_log(&contract);
+            let result = log.apply(&event(
+                &contract,
+                4,
+                author,
+                EventKind::MilestoneAccepted(id),
+            ));
+            assert_eq!(result, Err(expected));
+            assert_eq!(
+                log.state().unwrap().milestone_state(id),
+                Some(MilestoneState::Disputed)
+            );
+        }
+    }
+
+    #[test]
+    fn a_verifier_cannot_settle_over_a_complaint_even_after_a_timeout() {
+        let contract = sample_contract_with_verifier();
+        let id = MilestoneId::from_u32(0);
+        let mut log = disputed_log(&contract);
+        let pass = EventKind::MilestoneVerified(id, Verdict::Pass);
+        assert!(log
+            .apply(&event(&contract, 4, VERIFIER(), pass.clone()))
+            .is_err());
+        log.apply(&event(
+            &contract,
+            4,
+            SELLER(),
+            EventKind::MilestoneDelivered(id, delivered(2)),
+        ))
+        .unwrap();
+        let refused = Err(TransitionError::OnlyBuyerAcceptsAfterDispute(id));
+        assert_eq!(
+            log.apply(&event(&contract, 5, VERIFIER(), pass.clone())),
+            refused
+        );
+        // Going through a timeout must not wash the complaint off.
+        log.apply(&event(
+            &contract,
+            5,
+            SELLER(),
+            EventKind::MilestoneTimedOut(id),
+        ))
+        .unwrap();
+        log.apply(&event(
+            &contract,
+            6,
+            SELLER(),
+            EventKind::MilestoneDelivered(id, delivered(3)),
+        ))
+        .unwrap();
+        assert_eq!(log.apply(&event(&contract, 7, VERIFIER(), pass)), refused);
+        log.apply(&event(
+            &contract,
+            7,
+            BUYER(),
+            EventKind::MilestoneAccepted(id),
+        ))
+        .unwrap();
+    }
+
+    #[test]
+    fn an_acceptance_signed_for_the_next_sequence_cannot_hit_a_later_delivery() {
+        let contract = sample_contract();
+        let id = MilestoneId::from_u32(0);
+        let mut log = disputed_log(&contract);
+        let accept = event(&contract, 4, BUYER(), EventKind::MilestoneAccepted(id));
+        log.apply(&event(
+            &contract,
+            4,
+            SELLER(),
+            EventKind::MilestoneDelivered(id, delivered(2)),
+        ))
+        .unwrap();
+        assert!(matches!(
+            log.apply(&accept),
+            Err(TransitionError::NotAfterLastSequence { .. })
+        ));
     }
 
     #[test]

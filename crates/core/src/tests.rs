@@ -302,6 +302,55 @@ fn an_independent_verifiers_pass_verdict_also_triggers_payment() {
 }
 
 #[test]
+fn a_complaint_and_a_second_delivery_pay_exactly_once_and_only_when_the_buyer_accepts() {
+    let contract = sample_contract_with_verifier(7, 500);
+    let kernel = Kernel::new(generous_limits(), Box::new(MockPaymentRail::new()));
+    let disputed = sign(
+        ContractEvent::new(
+            *contract.id(),
+            3,
+            BUYER(),
+            EventKind::MilestoneDisputed(MilestoneId::from_u32(0)),
+        ),
+        1,
+    );
+    for event in [
+        opened(&contract, 1),
+        delivered(&contract, 2),
+        disputed,
+        delivered(&contract, 4),
+    ] {
+        assert!(matches!(
+            kernel.apply_event(&event, now(), expires_at()),
+            Ok(KernelOutcome::ContractUpdated)
+        ));
+    }
+
+    // The verifier cannot pay over the buyer's complaint.
+    assert_eq!(
+        kernel
+            .apply_event(&verified(&contract, 5, Verdict::Pass), now(), expires_at())
+            .unwrap_err(),
+        KernelError::Contract(TransitionError::OnlyBuyerAcceptsAfterDispute(
+            MilestoneId::from_u32(0)
+        ))
+    );
+    assert!(matches!(
+        kernel.apply_event(&accepted(&contract, 5), now(), expires_at()),
+        Ok(KernelOutcome::MilestonePaid { .. })
+    ));
+    // Nothing pays it a second time.
+    for event in [accepted(&contract, 6), delivered(&contract, 6)] {
+        assert!(matches!(
+            kernel.apply_event(&event, now(), expires_at()),
+            Err(KernelError::Contract(
+                TransitionError::IllegalMilestoneState { .. }
+            ))
+        ));
+    }
+}
+
+#[test]
 fn a_fail_or_unknown_verdict_never_reaches_the_rail() {
     // The contract-level rejection (VerdictDoesNotPermitAutomaticSettlement) happens inside
     // `apply`, before Kernel ever computes `accepted_milestone` — so no reservation, no

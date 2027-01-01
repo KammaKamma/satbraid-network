@@ -211,6 +211,7 @@ struct ModelContractState {
     contract: Contract,
     last_sequence: u64,
     milestones: BTreeMap<MilestoneId, MilestoneState>,
+    redeliveries: BTreeMap<MilestoneId, u8>,
     cancelled: bool,
 }
 
@@ -259,6 +260,7 @@ impl ReferenceModel {
                     contract: contract.clone(),
                     last_sequence: event.sequence(),
                     milestones,
+                    redeliveries: BTreeMap::new(),
                     cancelled: false,
                 });
                 self.applied_count = self.applied_count.saturating_add(1);
@@ -310,12 +312,20 @@ impl ReferenceModel {
                             .get(id)
                             .copied()
                             .ok_or(TransitionError::UnknownMilestone(*id))?;
-                        if m_state != MilestoneState::Pending && m_state != MilestoneState::TimedOut
+                        if m_state == MilestoneState::Delivered
+                            || m_state == MilestoneState::Accepted
                         {
                             return Err(TransitionError::IllegalMilestoneState {
                                 milestone: *id,
                                 actual: m_state,
                             });
+                        }
+                        if m_state == MilestoneState::Disputed {
+                            let count = next.redeliveries.entry(*id).or_insert(0);
+                            if *count >= 3 {
+                                return Err(TransitionError::NoRedeliveriesLeft(*id));
+                            }
+                            *count = count.saturating_add(1);
                         }
                         next.milestones.insert(*id, MilestoneState::Delivered);
                     }
@@ -333,7 +343,9 @@ impl ReferenceModel {
                             .get(id)
                             .copied()
                             .ok_or(TransitionError::UnknownMilestone(*id))?;
-                        if m_state != MilestoneState::Delivered {
+                        if m_state != MilestoneState::Delivered
+                            && m_state != MilestoneState::Disputed
+                        {
                             return Err(TransitionError::IllegalMilestoneState {
                                 milestone: *id,
                                 actual: m_state,
@@ -383,6 +395,9 @@ impl ReferenceModel {
                                 milestone: *id,
                                 actual: m_state,
                             });
+                        }
+                        if current.redeliveries.contains_key(id) {
+                            return Err(TransitionError::OnlyBuyerAcceptsAfterDispute(*id));
                         }
                         let milestone = current
                             .contract

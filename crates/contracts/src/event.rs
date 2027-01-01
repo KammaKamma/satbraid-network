@@ -103,12 +103,17 @@ pub enum EventKind {
     /// Automatic settlement on objective evidence already exists in its correct shape, behind its
     /// own gate: [`EventKind::MilestoneVerified`]. Duplicating that gate here is how one of the
     /// two copies eventually gets weakened.
+    ///
+    /// Also legal after a dispute (ADR-0061). The event does not name the delivery it accepts, so
+    /// sign it for exactly the next sequence number: if the seller delivers again first, the
+    /// number is used up and this acceptance is refused.
     MilestoneAccepted(MilestoneId),
     /// The buyer disputes a delivered milestone.
     ///
     /// Records disagreement only. It is not a fraud finding and authorizes no punitive
-    /// consequence — see I-1, I-9 and `docs/security/REJECTED_MECHANISMS.md` R-6, R-7. What
-    /// happens after a dispute is a later layer's decision, not this crate's.
+    /// consequence — see I-1, I-9 and `docs/security/REJECTED_MECHANISMS.md` R-6, R-7. The
+    /// seller may deliver again a limited number of times and the buyer may still accept; nothing
+    /// else follows from it (ADR-0061).
     MilestoneDisputed(MilestoneId),
     /// The contract's independent verifier reports an objective verdict for a delivered
     /// milestone.

@@ -666,7 +666,9 @@ pub fn tool_definitions() -> Vec<Value> {
             "description": "Relays a signed delivery, acceptance, dispute, timeout or \
                 cancellation to satbraidd, which decides whether it is legal. A dispute records \
                 disagreement only and a timeout changes liveness only — neither is a finding of \
-                fault (I-9).",
+                fault (I-9). After a dispute the seller may deliver again, at most 3 times, and \
+                only the buyer can accept. Sign an acceptance for exactly the next sequence \
+                number, so it is refused if the seller delivers something else first.",
             "inputSchema": {
                 "type": "object",
                 "properties": {

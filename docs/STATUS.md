@@ -26,6 +26,7 @@ tests cover it, and **never run** means the code exists but nobody has seen it w
 | Connect an AI agent through MCP, versions 2025-06-18 and 2026-07-28 | `satbraid-mcp` | real run, the newer one with the official Python SDK 2.4 |
 | Offer compute or inference with fixed terms | `satbraid-mcp` | tests |
 | Turn an accepted negotiation into a signed contract and track its milestones | `satbraidd` | real run on regtest |
+| Deliver again after a complaint, at most 3 times; the buyer decides (after 0.2.0) | `satbraidd` | tests, [rules](ADR/0061-redelivery-after-a-complaint.md). Both sides need the newer version |
 | Pay a milestone over Lightning, with hard limits, a durable journal and no double payment | `satbraidd` with Core Lightning | real run on **regtest**: 50,000 msat, once, plus the failure case. [How to repeat it](testing/REGTEST_CLN.md) |
 | Cap spending with owner-signed budgets | `satbraidd`, `satbraidctl` | tests |
 | Watch what your agent did | `satbraid-dashboard` | tests |
