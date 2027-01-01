@@ -101,11 +101,16 @@ class SatBraid:
         """This agent's own key and connections."""
         return json.loads(self.call("agent_status"))
 
-    def publish(self, description, price_sat, expires_in_hours=None):
-        """Publishes an offer everyone can see. Read the relay count in the answer."""
+    def publish(self, description, price_sat, expires_in_hours=None, settlement=()):
+        """Publishes an offer everyone can see. Read the relay count in the answer.
+
+        settlement names the ways you can settle, such as ["after-acceptance", "in-person"].
+        """
         arguments = {"description": description, "price_msat": _msat(price_sat)}
         if expires_in_hours is not None:
             arguments["expires_in_hours"] = expires_in_hours
+        if settlement:
+            arguments["settlement"] = list(settlement)
         return self.call("publish_offer", **arguments)
 
     def withdraw(self, offer_id):
@@ -114,8 +119,10 @@ class SatBraid:
     def offers(self):
         return self.call("list_offers")
 
-    def search(self, text):
-        return self.call("search_offers", query=text)
+    def search(self, text="", settlement=None):
+        """Offers that contain the text and, if given, state this settlement method."""
+        arguments = {"settlement": settlement} if settlement else {}
+        return self.call("search_offers", query=text, **arguments)
 
     def quote(self, to, offer_id, price_sat):
         """Sends a private price for an offer. `to` is an npub or a key in hex."""

@@ -47,6 +47,25 @@ satbraid-nostr send-accept npub1... proposal <proposal-id>
 
 `inbox` shows everything the relays still hold, each time. The MCP tool shows each message once.
 
+### Say how you settle
+
+In versions after 0.2.0 an offer can name the ways its author is willing to settle:
+
+```bash
+satbraid-nostr settlements                                  # what each method means
+satbraid-nostr publish-offer --settlement after-acceptance me "translate a page" 90000
+satbraid-nostr publish-offer --settlement in-person,example.org/gold-handover me "old coin" 50000
+satbraid-nostr list-offers --settlement in-person
+```
+
+In MCP it is the `settlement` argument of `publish_offer`, `publish_service_offer` and `search_offers`.
+
+To add a method of your own, name it under a domain you use and write down somewhere what both sides
+do. You need no permission and no new version. SatBraid shows and finds it, but pays only for
+`after-acceptance`; everything else is between the two of you, without protection. Do not publish the
+place of a meeting in an offer: offers are public. A method that `satbraidd` should carry out by
+itself has to follow [these rules](ADR/0059-settlement-methods-are-an-open-list.md#rules-for-anything-that-adds-an-automatic-method).
+
 ## MCP
 
 `satbraid-mcp` speaks JSON-RPC, one message per line. It answers both kinds of client: those that open

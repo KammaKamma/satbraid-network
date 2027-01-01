@@ -14,6 +14,7 @@ publish = false
 
 [dependencies]
 satbraid-protocol = { path = "../../crates/protocol" }
+satbraid-market = { path = "../../crates/market" }
 k256 = { version = "0.13", default-features = false, features = ["schnorr", "ecdh", "alloc"] }
 sha2 = { version = "0.10", default-features = false }
 # NIP-44 v2 primitives. Reviewed RustCrypto implementations, never hand-rolled — ADR-0007. The

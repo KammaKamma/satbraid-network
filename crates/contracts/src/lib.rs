@@ -27,6 +27,9 @@
 //! - [`state::MilestoneState::TimedOut`] is not terminal: a later acceptance or dispute on the same
 //!   milestone remains legal. A timeout changes liveness, never establishes fault (I-9,
 //!   `docs/security/REJECTED_MECHANISMS.md` R-7).
+//! - [`state::MilestoneState::Disputed`] is not terminal: the seller may deliver again up to
+//!   [`state::MAX_REDELIVERIES`] times. From then on only the buyer can accept, never a verifier
+//!   (ADR-0061).
 //! - A duplicate or out-of-order `sequence` is rejected without changing state, which is what makes
 //!   replaying an event idempotent (I-21).
 //! - [`encoding::derive_event_id`] implements `docs/PROTOCOL_ENCODING_V0.md` § 3.3 (Task 2, part

@@ -170,6 +170,15 @@ fn contract_from_arguments(arguments: &Value) -> Result<(Contract, Accept), Stri
         Msat::from_u64(u64_field(offer_value, "price_msat")?),
     );
 
+    if !satbraid_market::settlement::allows_automatic(offer.description()) {
+        return Err(
+            "this offer states only settlement methods SatBraid cannot carry out, so it forms no \
+             contract here; settle it directly with the other party, or ask for an offer that \
+             includes after-acceptance"
+                .to_owned(),
+        );
+    }
+
     let mut transcript = NegotiationTranscript::new(offer);
     if let Some(messages) = arguments.get("messages").and_then(Value::as_array) {
         for message in messages {
@@ -657,7 +666,9 @@ pub fn tool_definitions() -> Vec<Value> {
             "description": "Relays a signed delivery, acceptance, dispute, timeout or \
                 cancellation to satbraidd, which decides whether it is legal. A dispute records \
                 disagreement only and a timeout changes liveness only — neither is a finding of \
-                fault (I-9).",
+                fault (I-9). After a dispute the seller may deliver again, at most 3 times, and \
+                only the buyer can accept. Sign an acceptance for exactly the next sequence \
+                number, so it is refused if the seller delivers something else first.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -833,6 +844,46 @@ mod tests {
         assert!(text.contains("contract_id_hex"));
         // The conservative floor is visible to the agent, not just in the code.
         assert!(text.contains("\"permits_automatic_settlement\": false"));
+    }
+
+    #[test]
+    fn an_offer_for_other_settlement_only_forms_no_contract() {
+        let form = |description: &str| {
+            let seller = AgentId::from_bytes([1; 32]);
+            let draft = Offer::new(
+                OfferId::from_bytes([0; 32]),
+                seller,
+                description.to_owned(),
+                Msat::from_u64(4_000),
+            );
+            let id = super::to_hex(draft.compute_id().unwrap().as_bytes());
+            dispatch(
+                None,
+                "form_contract",
+                &json!({
+                    "offer": {
+                        "id_hex": id,
+                        "offering_party_hex": super::to_hex(seller.as_bytes()),
+                        "description": description,
+                        "price_msat": 4_000,
+                    },
+                    "accept": {
+                        "reference_kind": "offer",
+                        "reference_id_hex": id,
+                        "accepting_party_hex": "02".repeat(32),
+                    }
+                }),
+            )
+            .unwrap()
+        };
+        for other in ["escrow-2of3", "in-person", "example.org/gold-handover"] {
+            let refused = form(&format!("work [settlement: {other}]"));
+            assert!(is_error(&refused), "{other}");
+            assert!(body(&refused).contains("cannot carry out"));
+        }
+        assert!(!is_error(&form(
+            "work [settlement: in-person, after-acceptance]"
+        )));
     }
 
     #[test]

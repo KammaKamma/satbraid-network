@@ -51,6 +51,10 @@ def check_client(mcp, folder):
         offer = re.search(r"[0-9a-f]{64}", seller.publish("translate a page", 90, 24)).group(0)
         time.sleep(1.1)  # a relay keeps the newer of two listings, counted in seconds
         assert "Accepted by 1 of 1" in seller.publish("translate a page", 90, 48)
+        seller.publish("an old coin", 50, 24, ["in-person", "example.org/gold-handover"])
+        assert "old coin" in buyer.search(settlement="in-person")
+        assert "translate" not in buyer.search(settlement="in-person")
+        refused(seller.publish, "x", 1, settlement=["escrow"])
         found = buyer.search("translate")
         assert offer in found and "price=90000msat" in found and "expires_unix=" in found
         buyer.quote(me, offer, 60)

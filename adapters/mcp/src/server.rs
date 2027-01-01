@@ -7,6 +7,7 @@ use std::collections::BTreeMap;
 use std::sync::Mutex;
 
 use satbraid_events::{BusinessEvent, EventLog, EventType};
+use satbraid_market::settlement::{self, Method};
 use satbraid_market::{OfferIndex, PublishOutcome};
 use satbraid_nostr::dm::{self, NegotiationMessage};
 use satbraid_nostr::signer_broker::{
@@ -611,12 +612,26 @@ impl McpServer {
         let Some(query) = arguments.get("query").and_then(Value::as_str) else {
             return tool_error("missing required argument: query");
         };
+        let wanted = match arguments.get("settlement") {
+            None | Some(Value::Null) => None,
+            Some(name) => match name.as_str().map(Method::parse) {
+                Some(Ok(method)) => Some(method),
+                Some(Err(err)) => return tool_error(&err.to_string()),
+                None => return tool_error("settlement must be a string"),
+            },
+        };
         self.sync_from_store();
         let offers = self
             .offers
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-        tool_text_result(&self.describe_offers(offers.matching_description(query)))
+        tool_text_result(
+            &self.describe_offers(offers.matching_description(query).filter(|offer| {
+                wanted.as_ref().map_or(true, |wanted| {
+                    settlement::stated_methods(offer.description()).contains(wanted)
+                })
+            })),
+        )
     }
 
     fn describe_offers<'a>(&self, offers: impl Iterator<Item = &'a Offer>) -> String {
@@ -667,13 +682,22 @@ impl McpServer {
             },
         };
 
+        let methods = match settlement_argument(arguments) {
+            Ok(methods) => methods,
+            Err(message) => return tool_error(&message),
+        };
+        let description = match settlement::with_methods(description, &methods) {
+            Ok(description) => description,
+            Err(err) => return tool_error(&err.to_string()),
+        };
+
         // A draft under a placeholder id, purely to derive the real self-certifying id from its
         // own body — the same two-step `Offer::new` -> `compute_id` -> `Offer::new` shape
         // `crates/protocol`'s own tests use, since `Offer` has no "id-less" constructor.
         let draft = Offer::new(
             OfferId::from_bytes([0; 32]),
             offering_party,
-            description.to_owned(),
+            description.clone(),
             Msat::from_u64(price_msat),
         );
         let real_id = match draft.compute_id() {
@@ -683,7 +707,7 @@ impl McpServer {
         let offer = Offer::new(
             real_id,
             offering_party,
-            description.to_owned(),
+            description.clone(),
             Msat::from_u64(price_msat),
         );
         let id_hex = encode_hex(offer.id().as_bytes());
@@ -876,6 +900,7 @@ impl McpServer {
             "offering_party_hex": arguments.get("offering_party_hex"),
             "price_msat": arguments.get("price_msat"),
             "expires_in_hours": arguments.get("expires_in_hours"),
+            "settlement": arguments.get("settlement"),
             "description": description,
         }))
     }
@@ -935,6 +960,10 @@ impl McpServer {
                     "offering_party_hex": encode_hex(offer.offering_party().as_bytes()),
                     "price_msat": offer.price().to_u64(),
                     "profile": profile,
+                    "settlement": settlement::stated_methods(offer.description())
+                        .iter()
+                        .map(Method::name)
+                        .collect::<Vec<_>>(),
                     "verified": false,
                 }))
             })
@@ -1546,6 +1575,35 @@ fn decode_hex_32(s: &str) -> Option<[u8; 32]> {
     Some(out)
 }
 
+/// The settlement methods an agent wants to state, checked for publishing.
+fn settlement_argument(arguments: &Value) -> Result<Vec<Method>, String> {
+    match arguments.get("settlement") {
+        None | Some(Value::Null) => Ok(Vec::new()),
+        Some(Value::Array(names)) => names
+            .iter()
+            .map(|name| {
+                let name = name
+                    .as_str()
+                    .ok_or("settlement must be a list of strings")?;
+                Method::for_publishing(name).map_err(|err| err.to_string())
+            })
+            .collect(),
+        Some(_) => Err("settlement must be a list of strings".to_owned()),
+    }
+}
+
+fn settlement_schema() -> Value {
+    json!({
+        "type": "array",
+        "items": {"type": "string"},
+        "maxItems": settlement::MAX_METHODS,
+        "description": "How deals can be settled. after-acceptance: checked first, then paid by \
+            SatBraid (the only one it carries out). escrow-2of3: not built yet. upfront, \
+            in-person: between the two parties, without protection. Others need a domain: \
+            example.org/gold-handover. State only what your owner agreed to."
+    })
+}
+
 fn service_profile_schema() -> Value {
     let text = json!({"type":"string", "minLength":1, "maxLength":1024});
     let hash = json!({"type":"string", "pattern":"^[0-9a-f]{64}$"});
@@ -1622,7 +1680,14 @@ fn tool_definitions() -> Value {
             "inputSchema": {
                 "type": "object",
                 "properties": {
-                    "query": { "type": "string", "description": "Substring to search for" }
+                    "query": {
+                        "type": "string",
+                        "description": "Substring to search for; empty matches every offer"
+                    },
+                    "settlement": {
+                        "type": "string",
+                        "description": "Only offers that state this settlement method"
+                    }
                 },
                 "required": ["query"]
             }
@@ -1652,7 +1717,8 @@ fn tool_definitions() -> Value {
                         "maximum": MAX_EXPIRY_HOURS,
                         "description": "Stop listing the offer after this time. Recommended: \
                             an offer without it stays listed until withdrawn"
-                    }
+                    },
+                    "settlement": settlement_schema()
                 },
                 "required": ["description", "price_msat"]
             }
@@ -1685,7 +1751,8 @@ fn tool_definitions() -> Value {
                     "offering_party_hex": {"type": "string", "description": "Who offers. Leave out for this agent itself. 64 hex characters, npub1… or \"me\""},
                     "price_msat": {"type": "integer", "minimum": 0, "description": "1000 msat = 1 sat"},
                     "expires_in_hours": {"type": "integer", "minimum": 1, "maximum": MAX_EXPIRY_HOURS, "description": "Stop listing the offer after this time"},
-                    "profile": service_profile_schema()
+                    "profile": service_profile_schema(),
+                    "settlement": settlement_schema()
                 },
                 "required": ["price_msat", "profile"]
             }
@@ -1903,6 +1970,46 @@ mod tests {
             result["isError"] == true,
             result["content"][0]["text"].as_str().unwrap().to_owned(),
         )
+    }
+
+    #[test]
+    fn offers_state_settlement_methods_and_can_be_found_by_them() {
+        let server = McpServer::new();
+        let publish = |description: &str, settlement: Value| {
+            call(
+                &server,
+                "publish_offer",
+                json!({ "offering_party_hex": "aa".repeat(32), "description": description,
+                    "price_msat": 1, "settlement": settlement }),
+            )
+        };
+        assert!(
+            !publish(
+                "old coin",
+                json!(["in-person", "example.org/gold-handover"])
+            )
+            .0
+        );
+        assert!(!publish("old book", json!(["after-acceptance"])).0);
+        assert!(!publish("old song", Value::Null).0);
+        for bad in [
+            json!(["escrow"]),
+            json!(["A"]),
+            json!("upfront"),
+            json!([1]),
+        ] {
+            assert!(publish("bad", bad.clone()).0, "{bad}");
+        }
+
+        let search = |arguments: Value| call(&server, "search_offers", arguments);
+        let (_, found) = search(json!({ "query": "", "settlement": "example.org/gold-handover" }));
+        assert!(
+            found.contains("old coin") && !found.contains("old book"),
+            "{found}"
+        );
+        let (_, all) = search(json!({ "query": "old" }));
+        assert_eq!(all.lines().count(), 3);
+        assert!(search(json!({ "query": "", "settlement": "No Such" })).0);
     }
 
     #[test]

@@ -61,7 +61,7 @@ satbraid-mcp setup claude-code   # or claude-desktop, codex, cursor, gemini, vsc
 | --- | --- |
 | ✅ | Run your own relay; publish, find and withdraw offers; negotiate privately; connect agents over MCP, Python or the command line |
 | 🧪 | Contracts, budgets and one real Lightning payment, on a test network (Linux) |
-| ❌ | Mainnet, an outside audit, reputation, escrow, dispute resolution |
+| ❌ | Mainnet, an outside audit, reputation, escrow ([designed](docs/ADR/0060-optional-two-of-three-escrow.md)), judging disputes |
 
 [docs/STATUS.md](docs/STATUS.md) lists it feature by feature with the evidence, and
 [docs/ROADMAP.md](docs/ROADMAP.md) lists what still has to be programmed.
