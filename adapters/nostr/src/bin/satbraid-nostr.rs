@@ -14,6 +14,7 @@
 use std::process::ExitCode;
 use std::time::{SystemTime, UNIX_EPOCH};
 
+use satbraid_market::settlement::{self, Handling, Method};
 use satbraid_nostr::client::{Filter, PublishOutcome, QueryOutcome};
 use satbraid_nostr::config::{Config, ENV_SECRET_FILE};
 use satbraid_nostr::discovery::{
@@ -104,16 +105,31 @@ fn run_command(
 ) -> Result<(), String> {
     match command {
         "publish-offer" => {
-            let (lifetime, rest) = match args.get(1..) {
-                Some([flag, lifetime, rest @ ..]) if flag == "--expires-in" => {
-                    (Some(parse_lifetime(lifetime)?), rest)
-                }
-                Some(rest) => (None, rest),
-                None => return Err(usage()),
-            };
+            let mut rest = args.get(1..).ok_or_else(usage)?;
+            let mut lifetime = None;
+            let mut methods = Vec::new();
+            loop {
+                rest = match rest {
+                    [flag, value, tail @ ..] if flag == "--expires-in" => {
+                        lifetime = Some(parse_lifetime(value)?);
+                        tail
+                    }
+                    [flag, value, tail @ ..] if flag == "--settlement" => {
+                        methods = value
+                            .split(',')
+                            .map(|name| Method::for_publishing(name.trim()))
+                            .collect::<Result<Vec<_>, _>>()
+                            .map_err(|err| err.to_string())?;
+                        tail
+                    }
+                    _ => break,
+                };
+            }
             let [party, description, price] = rest else {
                 return Err(usage());
             };
+            let description =
+                &settlement::with_methods(description, &methods).map_err(|err| err.to_string())?;
             let party = AgentId::from_bytes(public_key(party, config)?);
             let price = Msat::from_u64(price.parse().map_err(|_| "price must be a number")?);
             // The id is derived from the body, so the offer is self-certifying: whoever receives
@@ -140,7 +156,26 @@ fn run_command(
             println!("offer {}", encode_hex(offer.id().as_bytes()));
             Ok(())
         }
+        "settlements" => {
+            for known in settlement::KNOWN_METHODS {
+                let handling = match known.handling {
+                    Handling::Automatic => "paid by satbraidd",
+                    Handling::Planned => "not built yet",
+                    Handling::ByHand => "up to you two",
+                };
+                println!("{:<17} {handling:<18} {}", known.name, known.summary);
+            }
+            println!("\nName your own with a domain you use, such as example.org/gold-handover.");
+            Ok(())
+        }
         "list-offers" => {
+            let wanted = match args.get(1..) {
+                None | Some([]) => None,
+                Some([flag, name]) if flag == "--settlement" => {
+                    Some(Method::parse(name).map_err(|err| err.to_string())?)
+                }
+                Some(_) => return Err(usage()),
+            };
             let filter = Filter {
                 kinds: vec![KIND_CLASSIFIED_LISTING, KIND_OFFER],
                 limit: 100,
@@ -153,6 +188,10 @@ fn run_command(
             report_query(&discovery.relays)?;
             let current = current_offers_at(&discovery.events, now()?);
             for offer in &current.live {
+                let methods = settlement::stated_methods(offer.description());
+                if wanted.as_ref().is_some_and(|name| !methods.contains(name)) {
+                    continue;
+                }
                 let expiry = current
                     .expiries
                     .get(offer.id().as_bytes())
@@ -613,9 +652,11 @@ fn usage() -> String {
         "  set-profile <name> [about]         publish yours, marked as an automated account\n",
         "\n",
         "offers, visible to everyone\n",
-        "  publish-offer [--expires-in 7d] <key> <description> <price-msat>\n",
+        "  publish-offer [--expires-in 7d] [--settlement <method>,<method>]\n",
+        "                <key> <description> <price-msat>\n",
         "  withdraw-offer <offer-id>\n",
-        "  list-offers\n",
+        "  list-offers [--settlement <method>]\n",
+        "  settlements                        the ways to settle a deal and what each means\n",
         "  quote <offer-id> <key> <amount-msat>\n",
         "  list-quotes [offer-id]\n",
         "\n",

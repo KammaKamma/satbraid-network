@@ -623,6 +623,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "satbraid-market"
+version = "0.2.0"
+dependencies = [
+ "satbraid-protocol",
+ "serde",
+ "serde_json",
+ "thiserror",
+]
+
+[[package]]
 name = "satbraid-nostr"
 version = "0.2.0"
 dependencies = [
@@ -633,6 +643,7 @@ dependencies = [
  "hmac",
  "k256",
  "rustls",
+ "satbraid-market",
  "satbraid-protocol",
  "serde",
  "serde_json",

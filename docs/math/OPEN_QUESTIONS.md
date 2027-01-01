@@ -200,7 +200,8 @@ statements, why they conflict, and the security impact.
 
 - Bond construction: what makes forfeiture enforceable without trusting the counterparty, and how
   to prevent bonded capital from simultaneously backing other obligations (I-13 applied to capital).
-- Refund and recovery path design. Named in the briefing; no analysis exists.
+- Refund and recovery path design. Proposed in
+  [ADR-0060](../ADR/0060-optional-two-of-three-escrow.md); not built, not reviewed.
 - Whether MuSig2 is appropriate for any SatBraid construction. No prior discussion exists.
 - Confirmation-depth policy: any statement that a payment is final must name a depth and a reorg
   cost assumption. None exists.

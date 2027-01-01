@@ -29,6 +29,9 @@
 //! coordinates, it never settles, and a reached threshold carries zero security weight. Its
 //! module docs say what that means in detail.
 //!
+//! [`settlement`] reads and writes the settlement methods an offer states. They are claims like the
+//! rest of the offer.
+//!
 //! A search or filter match here means an offer matched a query — never evidence of the offering
 //! party's capacity, honesty, or trustworthiness (I-10, I-11). This crate performs no reputation
 //! or history-based ranking.
@@ -42,6 +45,7 @@ pub mod goal;
 pub mod index;
 pub mod pledge;
 pub mod service;
+pub mod settlement;
 
 pub use index::{load_snapshot_bytes, OfferIndex, PublishError, PublishOutcome, MAX_OFFERS};
 pub use pledge::{

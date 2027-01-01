@@ -36,6 +36,7 @@
 //! `Offer` that comes out of [`offer_from_event`] is a claim, not a verified capability
 //! (I-10, I-11).
 
+use satbraid_market::settlement;
 use satbraid_protocol::encoding::{
     decode, encode, offer_from_value, offer_to_value, quote_from_value, quote_to_value,
 };
@@ -77,6 +78,8 @@ const TAG_PRICE: &str = "price";
 const TAG_APP: &str = "t";
 /// The value [`TAG_APP`] carries.
 pub const APP_TAG: &str = "satbraid";
+/// Topic prefix for each settlement method an offer states, such as `settlement-in-person`.
+pub const SETTLEMENT_TOPIC: &str = "settlement-";
 
 /// Tag name a quote uses to name the offer it responds to.
 ///
@@ -148,14 +151,15 @@ pub fn offer_event_with_pubkey(
     created_at: u64,
 ) -> Result<UnsignedEvent, MessageError> {
     let bytes = encode(&offer_to_value(offer)).map_err(MessageError::Encode)?;
-    Ok(UnsignedEvent {
+    let (text, methods) = settlement::split(offer.description());
+    let mut event = UnsignedEvent {
         pubkey: *pubkey,
         created_at,
         kind: KIND_CLASSIFIED_LISTING,
         tags: vec![
             vec![TAG_APP.to_owned(), APP_TAG.to_owned()],
             vec![TAG_IDENTIFIER.to_owned(), encode_hex(offer.id().as_bytes())],
-            vec![TAG_TITLE.to_owned(), offer.description().to_owned()],
+            vec![TAG_TITLE.to_owned(), text.to_owned()],
             vec![TAG_SUMMARY.to_owned(), offer.description().to_owned()],
             vec![TAG_PUBLISHED_AT.to_owned(), created_at.to_string()],
             vec![
@@ -165,7 +169,16 @@ pub fn offer_event_with_pubkey(
             ],
         ],
         content: encode_hex(&bytes),
-    })
+    };
+    // Topics let any Nostr client find offers by method. Readers of SatBraid offers take the
+    // methods from the description, which the offer id covers.
+    for method in methods {
+        event.tags.push(vec![
+            TAG_APP.to_owned(),
+            format!("{SETTLEMENT_TOPIC}{method}"),
+        ]);
+    }
+    Ok(event)
 }
 
 /// Builds the unsigned Nostr event carrying `offer` using standard NIP-99 classified listing format.
@@ -691,6 +704,34 @@ mod tests {
             .unwrap();
         assert_eq!(legacy_signed.event().kind, KIND_OFFER);
         assert_eq!(offer_from_event(&legacy_signed).unwrap(), offer);
+    }
+
+    #[test]
+    fn stated_settlement_methods_become_topics_and_survive_the_round_trip() {
+        let text = "a job [settlement: after-acceptance, example.org/gold-handover]";
+        let draft = Offer::new(
+            OfferId::from_bytes([0; 32]),
+            *sample_offer().offering_party(),
+            text.to_owned(),
+            sample_offer().price(),
+        );
+        let offer = Offer::new(
+            draft.compute_id().unwrap(),
+            *draft.offering_party(),
+            text.to_owned(),
+            draft.price(),
+        );
+        let event = offer_event(&offer, &key(), 100).unwrap();
+        let has = |name: &str, value: &str| {
+            event
+                .tags
+                .contains(&vec![name.to_owned(), value.to_owned()])
+        };
+        assert!(has("title", "a job"));
+        assert!(has("t", "settlement-after-acceptance"));
+        assert!(has("t", "settlement-example.org/gold-handover"));
+        let back = offer_from_event(&event.sign(&key()).unwrap()).unwrap();
+        assert_eq!(back.description(), text);
     }
 
     #[test]

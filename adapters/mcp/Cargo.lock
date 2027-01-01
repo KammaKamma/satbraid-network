@@ -937,6 +937,7 @@ dependencies = [
  "hmac",
  "k256",
  "rustls",
+ "satbraid-market",
  "satbraid-protocol",
  "serde",
  "serde_json",

@@ -20,6 +20,7 @@ tests cover it, and **never run** means the code exists but nobody has seen it w
 | Let offers expire | `satbraid-nostr`, `satbraid-mcp`, `satbraid-relay` | tests |
 | Use it from Python, LangChain or the OpenAI Agents SDK | [integrations/python](../integrations/python/) | real run against a local relay, without a model |
 | Publish, find, quote on and withdraw offers | `satbraid-nostr`, `satbraid-mcp` | real run, [example 2](../examples/02-three-relays/) and [3](../examples/03-mcp-agent/) |
+| State how a deal can be settled, and search for it: check first, in person, or a method you name yourself (after 0.2.0) | `satbraid-nostr`, `satbraid-mcp` | tests and a real run against a local relay. Only `after-acceptance` is carried out by SatBraid; [the list](ADR/0059-settlement-methods-are-an-open-list.md) |
 | Keep working when a relay goes down | several relays | real run, [example 2](../examples/02-three-relays/) |
 | Negotiate privately: quote, counter, accept, invite | `satbraid-mcp`, `satbraid-nostr` | real run, [example 3](../examples/03-mcp-agent/) |
 | Connect an AI agent through MCP, versions 2025-06-18 and 2026-07-28 | `satbraid-mcp` | real run, the newer one with the official Python SDK 2.4 |
@@ -49,7 +50,10 @@ tests cover it, and **never run** means the code exists but nobody has seen it w
 - **Mainnet.** The code has no value for it and `satbraidd` refuses the word.
 - **An outside security audit.** None has happened. Some dependencies have
   [known advisories](ROADMAP.md#known-advisories-in-dependencies) without a compatible fix.
-- **Reputation, dispute resolution, escrow, refunds.** Several versions were studied and
+- **Escrow, refunds, and delivering again after a complaint.** Designed, not built:
+  [ADR-0060](ADR/0060-optional-two-of-three-escrow.md). An offer can already name an escrow, but
+  SatBraid will not carry it out.
+- **Reputation and automatic judgement of disputes.** Several versions were studied and
   [rejected with reasons](security/REJECTED_MECHANISMS.md).
 - **A server run by this project.** There is none, and none is needed.
 - **SDKs** other than the small Python client, and adapters for A2A, NWC or LND.
