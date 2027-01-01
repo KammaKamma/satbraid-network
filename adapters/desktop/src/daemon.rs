@@ -94,9 +94,48 @@ fn unrestricted_shell_scope() -> FsScope {
     }
 }
 
+/// Longest part of a requested agent name an owner is shown.
+const MAX_SHOWN_NAME_CHARS: usize = 64;
+
+/// The folders a lease covers, in words.
+///
+/// The unrestricted scope is stored as one empty prefix. Shown as stored it is an empty cell, so
+/// the widest permission there is used to look like none at all.
+fn describe_folders(scope: &FsScope) -> String {
+    if scope.allowed_prefixes.is_empty() {
+        "nowhere".to_owned()
+    } else if scope.allowed_prefixes.iter().any(String::is_empty) {
+        "ANY folder, no limit".to_owned()
+    } else {
+        scope.allowed_prefixes.join(", ")
+    }
+}
+
+/// An agent name as an owner may safely read it.
+///
+/// The requesting agent chooses it, so it must not be able to imitate the screen around it:
+/// everything but plain ASCII is spelled out, which covers invisible characters, reversed text and
+/// letters that only look familiar, and the length is limited.
+fn displayable_name(name: &str) -> String {
+    let mut shown = String::new();
+    for c in name.chars().take(MAX_SHOWN_NAME_CHARS) {
+        if c.is_ascii_graphic() {
+            shown.push(c);
+        } else {
+            shown.extend(c.escape_unicode());
+        }
+    }
+    if name.chars().nth(MAX_SHOWN_NAME_CHARS).is_some() {
+        shown.push_str("... (cut)");
+    }
+    shown
+}
+
 #[derive(Serialize)]
 struct PendingApprovalItem {
     id: u64,
+    /// What the request called itself, made safe to read. Nobody checked it: every agent shares
+    /// one credential, so this says nothing about who asked.
     agent_id: String,
     resource_kind: String,
     scope: String,
@@ -115,23 +154,9 @@ struct PendingApprovalItem {
 impl PendingApprovalItem {
     fn for_display(p: &PendingApproval, now: SystemTime) -> Self {
         let (kind_str, scope_str) = match &p.resource {
-            ResourceKind::ShellExecute(fs) => (
-                "ShellExecute".to_owned(),
-                if fs.allowed_prefixes.is_empty() {
-                    "none".to_owned()
-                } else {
-                    fs.allowed_prefixes.join(", ")
-                },
-            ),
+            ResourceKind::ShellExecute(fs) => ("ShellExecute".to_owned(), describe_folders(fs)),
             ResourceKind::NostrPublish => ("NostrPublish".to_owned(), "unscoped".to_owned()),
-            ResourceKind::Filesystem(fs) => (
-                "Filesystem".to_owned(),
-                if fs.allowed_prefixes.is_empty() {
-                    "none".to_owned()
-                } else {
-                    fs.allowed_prefixes.join(", ")
-                },
-            ),
+            ResourceKind::Filesystem(fs) => ("Filesystem".to_owned(), describe_folders(fs)),
             ResourceKind::NetworkEgress(net) => (
                 "NetworkEgress".to_owned(),
                 if net.allowed_domains.is_empty() {
@@ -171,7 +196,7 @@ impl PendingApprovalItem {
 
         Self {
             id: p.id,
-            agent_id: p.subject.0.clone(),
+            agent_id: displayable_name(&p.subject.0),
             resource_kind: kind_str,
             scope: scope_str,
             ttl_secs,
@@ -917,6 +942,28 @@ mod tests {
                 .unwrap()
                 .as_nanos()
         ))
+    }
+
+    #[test]
+    fn a_pending_request_shows_its_full_reach_and_cannot_imitate_the_screen() {
+        let daemon = Daemon::new();
+        let long = "a".repeat(200);
+        for name in ["agent-1", "ok\u{202e}yako", "\u{430}gent", long.as_str()] {
+            let reply = daemon.handle_agent_request(&format!("GRANT {name} 60"));
+            assert!(reply.starts_with("PENDING "), "{reply}");
+        }
+        daemon.handle_request("GRANT owner-made 60 AskOnce /srv/a /srv/b");
+        let reply = daemon.handle_request("LIST_PENDING");
+        let items: serde_json::Value =
+            serde_json::from_str(reply.trim_start_matches("PENDINGS ")).expect("JSON");
+        // An agent can only ask for the unrestricted scope, so its owner has to see that.
+        assert_eq!(items[0]["scope"], "ANY folder, no limit");
+        assert_eq!(items[4]["scope"], "/srv/a, /srv/b");
+        assert_eq!(items[0]["agent_id"], "agent-1");
+        assert_eq!(items[1]["agent_id"], "ok\\u{202e}yako");
+        assert_eq!(items[2]["agent_id"], "\\u{430}gent");
+        let cut = items[3]["agent_id"].as_str().expect("text");
+        assert!(cut.ends_with("... (cut)") && cut.len() < 80, "{cut}");
     }
 
     #[test]

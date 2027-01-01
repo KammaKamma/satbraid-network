@@ -87,7 +87,7 @@ async function fetchPendingRequests() {
       return;
     }
     const { table, body } = makeTable([
-      "Req ID", "Agent ID", "Resource Kind", "Scope", "Requested TTL", "Approval Mode", "Actions",
+      "Req ID", "Name it gives itself (not checked)", "Resource Kind", "Where", "Requested TTL", "Approval Mode", "Actions",
     ]);
     for (const item of items) {
       const row = body.insertRow();
