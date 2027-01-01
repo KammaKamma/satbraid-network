@@ -2,9 +2,9 @@
 
 Short and volatile: rewrite this file when the state changes, and put lasting facts elsewhere.
 
-- **Version:** 0.2.0, 2027-01-01: easier setup, more of Nostr, Python. Changes are in
+- **Version:** 0.3.0, 2027-01-01: people choose how they settle. Changes are in
   [docs/RELEASE_NOTES.md](docs/RELEASE_NOTES.md).
-- **Not released yet:** offers state settlement methods (ADR-0059), a seller can deliver again after
+- **New in it:** offers state settlement methods (ADR-0059), a seller can deliver again after
   a complaint (ADR-0061), offers state terms (ADR-0063). Designed only: escrow (ADR-0060; next is
   stage 1c) and trades between
   nearby devices (ADR-0062).

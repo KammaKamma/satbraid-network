@@ -7,7 +7,7 @@
 [package]
 name = "satbraid-ark"
 description = "Lightning payment execution over Ark via bark-wallet, behind satbraid-lightning's InvoiceExecutor boundary. Signet only."
-version = "0.2.0"
+version = "0.3.0"
 edition = "2021"
 # bark-wallet itself is edition 2024 (needs Rust >= 1.85); this crate is not part of the frozen
 # kernel graph, so it does not inherit the kernel crates' 1.75 floor. Same posture as adapters/breez.

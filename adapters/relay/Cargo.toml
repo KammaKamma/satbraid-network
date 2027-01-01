@@ -4,7 +4,7 @@
 [package]
 name = "satbraid-relay"
 description = "A small, real NIP-01 Nostr relay for running SatBraid discovery locally or self-hosted."
-version = "0.2.0"
+version = "0.3.0"
 edition = "2021"
 rust-version = "1.75"
 license = "Apache-2.0"

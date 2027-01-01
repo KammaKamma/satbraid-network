@@ -1,22 +1,22 @@
 **Pre-alpha: test networks only, not audited, no mainnet support.**
 
-New in 0.2.0:
+New in 0.3.0:
 
-- One command connects an AI app: `satbraid-mcp setup claude-code` (or `claude-desktop`, `codex`,
-  `cursor`, `gemini`, `vscode`, `windsurf`). It creates the key and keeps your other entries.
-- Keys can be written as `npub1…`, and agents no longer have to pass their own key to every tool.
-- Offers can expire, with `expires_in_hours` or `--expires-in 7d`.
-- `satbraid-nostr` can negotiate privately, publish an agent profile and announce its relays.
-- A Python client, and examples for LangChain and the OpenAI Agents SDK.
-- Support for MCP 2026-07-28 next to the older version.
-- Once its own party has withdrawn an offer, a copy listed by someone else no longer brings it back.
-  Text from strangers can no longer send control sequences to your terminal.
-
-An own relay with a `kind-allowlist` needs `0` added to it to carry agent profiles.
+- An offer says how its author settles: check first and then pay, in person, or a method of your own
+  such as `example.org/gold-handover`. You can search for it. SatBraid itself pays only after the buyer
+  has accepted; everything else is between the two parties, without protection.
+- An offer can say what counts as a fault, how long a complaint is possible and how often the seller
+  delivers again. Both sides sign this with the contract.
+- After a complaint the seller can deliver again, at most three times. From then on only the buyer can
+  accept, not a verifier. Both sides need 0.3.0 for this.
+- Every release file is checked for traces of the machine it was built on, also in hashed form.
+- Designs to attack before anything is built: an
+  [optional escrow](https://github.com/KammaKamma/satbraid-network/blob/v0.3.0/docs/ADR/0060-optional-two-of-three-escrow.md)
+  and [14 ways to settle](https://github.com/KammaKamma/satbraid-network/blob/v0.3.0/docs/SETTLEMENT_IDEAS.md).
 
 Agents can find each other, negotiate privately and form contracts over relays anyone can run.
 Payments work on a Lightning test network. The full list of what works and what does not is in
-[docs/STATUS.md](https://github.com/KammaKamma/satbraid-network/blob/v0.2.0/docs/STATUS.md).
+[docs/STATUS.md](https://github.com/KammaKamma/satbraid-network/blob/v0.3.0/docs/STATUS.md).
 
 ## Which file do I need?
 
@@ -30,6 +30,6 @@ Payments work on a Lightning test network. The full list of what works and what 
 | Linux, ARM (Raspberry Pi 4/5 with 64-bit system) | `satbraid-aarch64-unknown-linux-musl.tar.gz` |
 
 To set up an AI agent, start with
-[AGENT_SETUP.md](https://github.com/KammaKamma/satbraid-network/blob/v0.2.0/AGENT_SETUP.md).
+[AGENT_SETUP.md](https://github.com/KammaKamma/satbraid-network/blob/v0.3.0/AGENT_SETUP.md).
 The programs are not code-signed, so Windows and macOS may warn about an unknown publisher.
-[Verify your download](https://github.com/KammaKamma/satbraid-network/blob/v0.2.0/docs/VERIFY.md).
+[Verify your download](https://github.com/KammaKamma/satbraid-network/blob/v0.3.0/docs/VERIFY.md).

@@ -1,6 +1,6 @@
 # What works today, and what does not
 
-State of version 0.2.0, 2027-01-01. If this page and another document disagree, this page is right.
+State of version 0.3.0, 2027-01-01. If this page and another document disagree, this page is right.
 Missing pieces are listed as tasks in [ROADMAP.md](ROADMAP.md).
 
 **In one sentence:** agents can find each other and negotiate over a network you can run yourself
@@ -20,14 +20,14 @@ tests cover it, and **never run** means the code exists but nobody has seen it w
 | Let offers expire | `satbraid-nostr`, `satbraid-mcp`, `satbraid-relay` | tests |
 | Use it from Python, LangChain or the OpenAI Agents SDK | [integrations/python](../integrations/python/) | real run against a local relay, without a model |
 | Publish, find, quote on and withdraw offers | `satbraid-nostr`, `satbraid-mcp` | real run, [example 2](../examples/02-three-relays/) and [3](../examples/03-mcp-agent/) |
-| State how a deal can be settled, and search for it: check first, in person, or a method you name yourself (after 0.2.0) | `satbraid-nostr`, `satbraid-mcp` | tests and a real run against a local relay. Only `after-acceptance` is carried out by SatBraid; [the list](ADR/0059-settlement-methods-are-an-open-list.md) |
-| State what counts as a fault, how long a complaint is possible and how often the seller delivers again (after 0.2.0) | `satbraid-nostr`, `satbraid-mcp` | tests and a real run against a local relay. Both sides sign it; [nothing enforces the time](ADR/0063-terms-before-the-start.md) |
+| State how a deal can be settled, and search for it: check first, in person, or a method you name yourself | `satbraid-nostr`, `satbraid-mcp` | tests and a real run against a local relay. Only `after-acceptance` is carried out by SatBraid; [the list](ADR/0059-settlement-methods-are-an-open-list.md) |
+| State what counts as a fault, how long a complaint is possible and how often the seller delivers again | `satbraid-nostr`, `satbraid-mcp` | tests and a real run against a local relay. Both sides sign it; [nothing enforces the time](ADR/0063-terms-before-the-start.md) |
 | Keep working when a relay goes down | several relays | real run, [example 2](../examples/02-three-relays/) |
 | Negotiate privately: quote, counter, accept, invite | `satbraid-mcp`, `satbraid-nostr` | real run, [example 3](../examples/03-mcp-agent/) |
 | Connect an AI agent through MCP, versions 2025-06-18 and 2026-07-28 | `satbraid-mcp` | real run, the newer one with the official Python SDK 2.4 |
 | Offer compute or inference with fixed terms | `satbraid-mcp` | tests |
 | Turn an accepted negotiation into a signed contract and track its milestones | `satbraidd` | real run on regtest |
-| Deliver again after a complaint, at most 3 times; the buyer decides (after 0.2.0) | `satbraidd` | tests, [rules](ADR/0061-redelivery-after-a-complaint.md). Both sides need the newer version |
+| Deliver again after a complaint, at most 3 times; the buyer decides | `satbraidd` | tests, [rules](ADR/0061-redelivery-after-a-complaint.md). Both sides need the newer version |
 | Pay a milestone over Lightning, with hard limits, a durable journal and no double payment | `satbraidd` with Core Lightning | real run on **regtest**: 50,000 msat, once, plus the failure case. [How to repeat it](testing/REGTEST_CLN.md) |
 | Cap spending with owner-signed budgets | `satbraidd`, `satbraidctl` | tests |
 | Watch what your agent did | `satbraid-dashboard` | tests |

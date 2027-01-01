@@ -49,7 +49,7 @@ satbraid-nostr send-accept npub1... proposal <proposal-id>
 
 ### Say how you settle
 
-In versions after 0.2.0 an offer can name the ways its author is willing to settle:
+An offer can name the ways its author is willing to settle:
 
 ```bash
 satbraid-nostr settlements                                  # what each method means
@@ -62,7 +62,7 @@ In MCP it is the `settlement` argument of `publish_offer`, `publish_service_offe
 
 ### Say what happens when the work is wrong
 
-Also after 0.2.0, an offer can state its terms. The contract covers them, so both sides sign them:
+An offer can also state its terms. The contract covers them, so both sides sign them:
 
 ```bash
 satbraid-nostr publish-offer --complain-within 3d --redeliver 2 \

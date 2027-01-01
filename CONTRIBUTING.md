@@ -12,7 +12,7 @@ change it, run it commercially and publish it.
 4. If you publish it, keep `LICENSE` and `NOTICE`, say what you changed, and give it your own name
    ("X, a fork of SatBraid"). Replace `KammaKamma/satbraid-network` in `install.sh`, `install.ps1`,
    `AGENT_SETUP.md` and `docs/`.
-5. Push a tag such as `v0.2.0` in your fork: `release.yml` builds and hashes everything there too.
+5. Push a tag such as `v0.3.0` in your fork: `release.yml` builds and hashes everything there too.
    For VirusTotal uploads, add a repository secret named `VT_API_KEY`.
 
 Forks stay compatible as long as they keep the [encoding](docs/PROTOCOL_ENCODING_V0.md) and its test

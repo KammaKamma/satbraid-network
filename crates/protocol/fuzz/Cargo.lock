@@ -288,14 +288,14 @@ dependencies = [
 
 [[package]]
 name = "satbraid-primitives"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "thiserror",
 ]
 
 [[package]]
 name = "satbraid-protocol"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "k256",
  "satbraid-primitives",
