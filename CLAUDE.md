@@ -229,5 +229,7 @@ Do not record a fuzzed surface as covered without having run one of these for re
 ## Commits
 
 Small and semantically meaningful. Never rewrite unrelated code for stylistic reasons. Never push
-to a remote unless explicitly instructed. Never put names, e-mail addresses or local paths in a commit. Never commit secrets. Update HANDOFF.md as part of the
+to a remote unless explicitly instructed. Never put names, e-mail addresses or local paths in a commit. The same holds for every published file, also in
+hashed form: release files are built only by the release workflow, never on a private computer, and
+`scripts/check_private.py` has to pass. Never commit secrets. Update HANDOFF.md as part of the
 work, not afterwards.

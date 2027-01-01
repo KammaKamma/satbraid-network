@@ -6,7 +6,7 @@ on:
   push:
     tags: ["v*"]
   pull_request:
-    paths: [".github/workflows/release.yml", "scripts/package.sh"]
+    paths: [".github/workflows/release.yml", "scripts/package.sh", "scripts/*private*"]
   workflow_dispatch:
 
 permissions:
@@ -58,9 +58,14 @@ jobs:
         shell: bash
         run: |
           rustup toolchain install stable --profile minimal && rustup default stable
+          root="$PWD"
+          . scripts/private_build.sh
           cd adapters/desktop/ui
           npm ci
           npx tauri build --bundles nsis
+          # The installer is compressed, so check the program inside it as well.
+          python "$root/scripts/check_private.py" \
+            src-tauri/target/release/satbraid-desktop-ui.exe src-tauri/target/release/bundle/nsis
           mkdir -p "$GITHUB_WORKSPACE/dist-release"
           cp src-tauri/target/release/bundle/nsis/*.exe \
             "$GITHUB_WORKSPACE/dist-release/satbraid-desktop-app-x86_64-windows-setup.exe"
