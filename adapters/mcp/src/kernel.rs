@@ -31,6 +31,7 @@ use satbraid_contracts::formation::{
 };
 use satbraid_contracts::{ContractEvent, EventKind, SignedContractEvent};
 use satbraid_kernel_host::{KernelClient, PaymentStatus, TransportCapability};
+use satbraid_market::refund::{check_refund, looks_like_refund, refund_offer, RefundOf};
 use satbraid_payments::{PaymentBinding, SignedPaymentBinding};
 use satbraid_protocol::encoding::{encode, tagged_hash};
 use satbraid_protocol::{
@@ -78,6 +79,7 @@ impl KernelBridge {
 /// The names of every tool this module contributes.
 pub const TOOL_NAMES: &[&str] = &[
     "form_contract",
+    "prepare_refund",
     "open_contract",
     "contract_event_signing_digest",
     "submit_contract_event",
@@ -91,6 +93,7 @@ pub const TOOL_NAMES: &[&str] = &[
 pub fn dispatch(bridge: Option<&KernelBridge>, name: &str, arguments: &Value) -> Option<Value> {
     let result = match name {
         "form_contract" => tool_form_contract(arguments),
+        "prepare_refund" => tool_prepare_refund(arguments),
         "open_contract" => tool_open_contract(bridge, arguments),
         "contract_event_signing_digest" => tool_event_signing_digest(arguments),
         "submit_contract_event" => tool_submit_contract_event(bridge, arguments),
@@ -159,7 +162,35 @@ fn u64_field(arguments: &Value, name: &str) -> Result<u64, String> {
 ///
 /// Every id is recomputed by `satbraid_contracts::formation`, so a caller cannot smuggle in a
 /// message whose stated id does not match its body.
+///
+/// An offer that says it is a refund is compared with the original contract, which the caller has
+/// to give as `refund_of`. Without that, a stranger could call any bill a refund.
 fn contract_from_arguments(arguments: &Value) -> Result<(Contract, Accept), String> {
+    let (contract, accept, description) = fold_negotiation(arguments)?;
+    if let Some(stated) = RefundOf::parse(&description) {
+        let original = arguments.get("refund_of").ok_or(
+            "this offer says it is a refund; give the original negotiation as refund_of, so that \
+             it can be compared",
+        )?;
+        let original = original_contract(original)?;
+        check_refund(&original, stated, &contract).map_err(|error| error.to_string())?;
+    } else if looks_like_refund(&description) || arguments.get("refund_of").is_some() {
+        return Err("this offer is not a proper refund; use prepare_refund to make one".to_owned());
+    }
+    Ok((contract, accept))
+}
+
+/// The contract a refund refers to. A refund cannot itself be refunded.
+fn original_contract(negotiation: &Value) -> Result<Contract, String> {
+    let (contract, _, description) =
+        fold_negotiation(negotiation).map_err(|error| format!("refund_of: {error}"))?;
+    if looks_like_refund(&description) {
+        return Err("refund_of: this is a refund itself".to_owned());
+    }
+    Ok(contract)
+}
+
+fn fold_negotiation(arguments: &Value) -> Result<(Contract, Accept, String), String> {
     let offer_value = arguments
         .get("offer")
         .ok_or_else(|| "missing argument: offer".to_owned())?;
@@ -179,6 +210,7 @@ fn contract_from_arguments(arguments: &Value) -> Result<(Contract, Accept), Stri
         );
     }
 
+    let description = offer.description().to_owned();
     let mut transcript = NegotiationTranscript::new(offer);
     if let Some(messages) = arguments.get("messages").and_then(Value::as_array) {
         for message in messages {
@@ -195,7 +227,7 @@ fn contract_from_arguments(arguments: &Value) -> Result<(Contract, Accept), Stri
     );
 
     let contract = form_contract(&transcript, &accept).map_err(|error| error.to_string())?;
-    Ok((contract, accept))
+    Ok((contract, accept, description))
 }
 
 fn negotiation_ref(value: &Value) -> Result<NegotiationRef, String> {
@@ -384,6 +416,61 @@ fn tool_form_contract(arguments: &Value) -> Value {
                 .unwrap_or_else(|_| "{}".to_owned())
             ))
         }
+    }
+}
+
+fn tool_prepare_refund(arguments: &Value) -> Value {
+    let prepared = || -> Result<Value, String> {
+        let original = original_contract(
+            arguments
+                .get("refund_of")
+                .ok_or("missing argument: refund_of")?,
+        )?;
+        let milestone = match arguments.get("milestone_id") {
+            None | Some(Value::Null) => 0,
+            Some(_) => u32::try_from(u64_field(arguments, "milestone_id")?)
+                .map_err(|_| "milestone_id is too large")?,
+        };
+        let offer = refund_offer(
+            &original,
+            MilestoneId::from_u32(milestone),
+            Msat::from_u64(u64_field(arguments, "amount_msat")?),
+        )
+        .map_err(|error| error.to_string())?;
+        let id = to_hex(offer.id().as_bytes());
+        let next = json!({
+            "offer": {
+                "id_hex": id,
+                "offering_party_hex": to_hex(offer.offering_party().as_bytes()),
+                "description": offer.description(),
+                "price_msat": offer.price().to_u64(),
+            },
+            "accept": {
+                "reference_kind": "offer",
+                "reference_id_hex": id,
+                "accepting_party_hex": to_hex(original.seller().as_bytes()),
+            },
+            "refund_of": arguments.get("refund_of"),
+        });
+        let (contract, _) = contract_from_arguments(&next)?;
+        Ok(json!({
+            "payer_hex": to_hex(contract.buyer().as_bytes()),
+            "receiver_hex": to_hex(contract.seller().as_bytes()),
+            "amount_msat": offer.price().to_u64(),
+            "refund_contract_id_hex": to_hex(contract.id().as_bytes()),
+            "open_contract_arguments": next,
+        }))
+    };
+    match prepared() {
+        Err(message) => failure(&message),
+        Ok(value) => text(&format!(
+            "{}\n\nNothing was sent, agreed or paid. Both sides get the same contract from the \
+             same original and amount. Nobody is owed a refund, and it proves no fault. Before \
+             the payer signs, its owner has to check two things this program cannot know: that \
+             the original payment arrived, and that it was not refunded before. From here it is \
+             an ordinary contract in which the payer is the buyer: open, deliver, accept, pay.",
+            serde_json::to_string_pretty(&value).unwrap_or_else(|_| "{}".to_owned())
+        )),
     }
 }
 
@@ -589,6 +676,14 @@ pub fn tool_definitions() -> Vec<Value> {
         }
     });
 
+    let refund_of = json!({
+        "type": "object",
+        "description": "The original negotiation: the offer, messages and accept that formed the \
+            contract under which the money was paid",
+        "properties": negotiation_arguments.clone(),
+        "required": ["offer", "accept"]
+    });
+
     vec![
         json!({
             "name": "form_contract",
@@ -604,6 +699,7 @@ pub fn tool_definitions() -> Vec<Value> {
                     "offer": negotiation_arguments["offer"],
                     "messages": negotiation_arguments["messages"],
                     "accept": negotiation_arguments["accept"],
+                    "refund_of": refund_of,
                     "open_as_hex": {
                         "type": "string",
                         "description": "Optional: also return the signing digest of the opening \
@@ -611,6 +707,26 @@ pub fn tool_definitions() -> Vec<Value> {
                     }
                 },
                 "required": ["offer", "accept"]
+            }
+        }),
+        json!({
+            "name": "prepare_refund",
+            "title": "Prepare a voluntary refund",
+            "description": "Writes the contract that returns all or part of a paid milestone from \
+                the original seller to the original buyer. Either side can call it and gets the \
+                same result. Sends and pays nothing. A refund is the seller's free decision, \
+                counts against the seller's limits and does not restore the buyer's. Ask your \
+                owner before you agree to one.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "refund_of": refund_of,
+                    "amount_msat": { "type": "integer", "minimum": 1,
+                        "description": "At most what the milestone cost. 1000 msat = 1 sat" },
+                    "milestone_id": { "type": "integer", "minimum": 0,
+                        "description": "Milestone of the original contract. Default 0" }
+                },
+                "required": ["refund_of", "amount_msat"]
             }
         }),
         json!({
@@ -625,6 +741,7 @@ pub fn tool_definitions() -> Vec<Value> {
                     "offer": negotiation_arguments["offer"],
                     "messages": negotiation_arguments["messages"],
                     "accept": negotiation_arguments["accept"],
+                    "refund_of": refund_of,
                     "author_hex": { "type": "string" },
                     "signature_hex": {
                         "type": "string",
@@ -852,6 +969,62 @@ mod tests {
         assert!(text.contains("contract_id_hex"));
         // The conservative floor is visible to the agent, not just in the code.
         assert!(text.contains("\"permits_automatic_settlement\": false"));
+    }
+
+    fn refund_arguments(amount: u64) -> Value {
+        json!({
+            "refund_of": {
+                "offer": offer_arguments(4_000),
+                "accept": {
+                    "reference_kind": "offer",
+                    "reference_id_hex": offer_arguments(4_000)["id_hex"],
+                    "accepting_party_hex": "02".repeat(32),
+                }
+            },
+            "amount_msat": amount,
+        })
+    }
+
+    /// The part of `prepare_refund`'s answer that `open_contract` takes.
+    fn prepared(amount: u64) -> Value {
+        let result = dispatch(None, "prepare_refund", &refund_arguments(amount)).unwrap();
+        assert!(!is_error(&result), "{}", body(&result));
+        let text = body(&result);
+        let json = text.split("\n\nNothing").next().unwrap();
+        serde_json::from_str(json).unwrap()
+    }
+
+    #[test]
+    fn a_refund_turns_the_parties_around_and_is_compared_with_the_original() {
+        let refund = prepared(1_500);
+        let seller = offer_arguments(4_000)["offering_party_hex"].clone();
+        assert_eq!(refund["payer_hex"], seller);
+        assert_eq!(refund["receiver_hex"], json!("02".repeat(32)));
+        assert_eq!(refund, prepared(1_500));
+
+        let good = refund["open_contract_arguments"].clone();
+        let form = |arguments: &Value| dispatch(None, "form_contract", arguments).unwrap();
+        assert!(body(&form(&good)).contains(refund["refund_contract_id_hex"].as_str().unwrap()));
+
+        // Without the original, or with another one, it is only somebody's bill.
+        let mut alone = good.clone();
+        alone.as_object_mut().unwrap().remove("refund_of");
+        assert!(body(&form(&alone)).contains("give the original negotiation"));
+        let mut other = good.clone();
+        other["refund_of"]["offer"] = offer_arguments(9_000);
+        other["refund_of"]["accept"]["reference_id_hex"] = offer_arguments(9_000)["id_hex"].clone();
+        assert!(body(&form(&other)).contains("another contract"));
+        // The original buyer must not be talked into paying a second time.
+        let mut turned = good.clone();
+        turned["accept"]["accepting_party_hex"] = json!("03".repeat(32));
+        assert!(body(&form(&turned)).contains("original seller"));
+        // A refund of a refund, too much, and nothing.
+        let nested = json!({ "refund_of": good, "amount_msat": 1 });
+        assert!(body(&dispatch(None, "prepare_refund", &nested).unwrap()).contains("itself"));
+        for amount in [0, 4_001] {
+            let refused = dispatch(None, "prepare_refund", &refund_arguments(amount)).unwrap();
+            assert!(is_error(&refused), "{amount}");
+        }
     }
 
     #[test]

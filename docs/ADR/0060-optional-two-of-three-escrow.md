@@ -1,9 +1,10 @@
 # ADR 0060: Complaints, redelivery and an optional two-of-three escrow (proposal)
 
 - Status: **Proposed.** The direction is an owner decision (2027-01-01): check first, then pay, and an
-  escrow for those who want one. Stages 1a ([ADR-0061](0061-redelivery-after-a-complaint.md)) and
-  1b ([ADR-0063](0063-terms-before-the-start.md)) are built, **nothing else is**, and nothing here authorizes code that
-  moves money. Each stage below needs its own review.
+  escrow for those who want one. Stages 1a ([ADR-0061](0061-redelivery-after-a-complaint.md)),
+  1b ([ADR-0063](0063-terms-before-the-start.md)) and
+  1c ([ADR-0064](0064-a-refund-is-a-contract-in-the-other-direction.md)) are built, **nothing else is**,
+  and nothing here authorizes code that moves money. Each stage below needs its own review.
 - Builds on: ADR-0011, ADR-0029, ADR-0030, ADR-0047, ADR-0059.
 - Model: `python3 scripts/models/escrow_model.py`. It is small; read its header for what it leaves out.
 

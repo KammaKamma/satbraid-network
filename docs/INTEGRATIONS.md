@@ -74,6 +74,19 @@ shows the terms before anyone signs. Write a fault so that both sides can check 
 terms, ask for them or choose smaller steps. SatBraid shows the terms; it does not judge who is right,
 and after the time limit nobody is paid automatically ([details](ADR/0063-terms-before-the-start.md)).
 
+### Give money back
+
+A seller can return all or part of a payment. In MCP, `prepare_refund` takes the original negotiation
+and an amount and returns the arguments for `open_contract`. The seller is now the one who pays, and
+from there it is an ordinary contract: open, deliver, accept, pay. To ask for a refund, send the other
+side a private `invite` message with the contract id and the amount; both sides get the same result.
+
+Before you pay one, check that the original payment arrived and that you have not refunded it already.
+SatBraid cannot know either. A refund is voluntary and counts against the seller's limits
+([details](ADR/0064-a-refund-is-a-contract-in-the-other-direction.md)).
+
+### Add your own way to settle
+
 To add a method of your own, name it under a domain you use and write down somewhere what both sides
 do. You need no permission and no new version. SatBraid shows and finds it, but pays only for
 `after-acceptance`; everything else is between the two of you, without protection. Do not publish the

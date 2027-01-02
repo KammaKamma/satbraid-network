@@ -6,8 +6,8 @@ Short and volatile: rewrite this file when the state changes, and put lasting fa
   [docs/RELEASE_NOTES.md](docs/RELEASE_NOTES.md).
 - **New in it:** offers state settlement methods (ADR-0059), a seller can deliver again after
   a complaint (ADR-0061), offers state terms (ADR-0063). Designed only: escrow (ADR-0060; next is
-  stage 1c) and trades between
-  nearby devices (ADR-0062).
+  stage 2a) and trades between nearby devices (ADR-0062).
+- **Since then, not released:** voluntary refunds as a contract in the other direction (ADR-0064).
 - **What works and what does not:** [docs/STATUS.md](docs/STATUS.md).
 - **What to build next:** [docs/ROADMAP.md](docs/ROADMAP.md).
 - **Why things are the way they are:** [docs/ADR/](docs/ADR/), one decision per file.
