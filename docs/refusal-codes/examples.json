@@ -1,0 +1,75 @@
+{
+  "note": "All values are fictional.",
+  "rows": [
+    {
+      "code": "payee_mismatch",
+      "owner": {
+        "listed_payTo": "0xA1..9f",
+        "challenge_payTo": "0x7C..02",
+        "asset": "USDC",
+        "network": "base",
+        "action": "not_signed"
+      },
+      "seller": {
+        "code": "payee_mismatch"
+      }
+    },
+    {
+      "code": "over_limit",
+      "owner": {
+        "amount": "2.50",
+        "remaining_budget": "1.00",
+        "window": "24h",
+        "action": "routed_to_owner"
+      },
+      "seller": {
+        "code": "needs_owner"
+      }
+    },
+    {
+      "code": "not_allowed",
+      "owner": {
+        "resource": "/v1/example",
+        "reason": "seller_not_in_allowlist",
+        "action": "not_signed"
+      },
+      "seller": {
+        "code": "not_allowed"
+      }
+    },
+    {
+      "code": "needs_owner",
+      "owner": {
+        "reason": "payee_changed_in_window",
+        "payee_changed_at": "2027-01-02T08:00:00Z",
+        "window": "24h"
+      },
+      "seller": {
+        "code": "needs_owner"
+      }
+    },
+    {
+      "code": "uncertain",
+      "owner": {
+        "tx_sent": true,
+        "receipt": null,
+        "waited_s": 120,
+        "action": "held_no_retry"
+      },
+      "seller": {
+        "code": "uncertain",
+        "note": "payment may have gone out, do not retry"
+      }
+    },
+    {
+      "code": "expired",
+      "owner": {
+        "expired_at": "2027-01-02T06:00:00Z",
+        "action": "not_signed"
+      },
+      "seller": {
+        "code": "expired"
+      }
+    }
+  ]
+}

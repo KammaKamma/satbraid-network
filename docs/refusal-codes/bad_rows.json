@@ -1,0 +1,29 @@
+[
+  {
+    "row": {
+      "code": "needs_owner",
+      "amount": "2.50"
+    },
+    "why_bad": "Extra key: contains amount, which exposes a numeric payment amount to the seller. A seller view may hold only code and note."
+  },
+  {
+    "row": {
+      "code": "over_limit"
+    },
+    "why_bad": "Owner-only code: over_limit must never be shown to the seller; the seller sees needs_owner instead."
+  },
+  {
+    "row": {
+      "code": "payee_mismatch",
+      "note": "send to 0x7C..02"
+    },
+    "why_bad": "Address leak: the note contains an address fragment (0x and digits)."
+  },
+  {
+    "row": {
+      "code": "needs_owner",
+      "note": "daily limit reached"
+    },
+    "why_bad": "Limit leak: the note contains the word 'limit', which reveals information about the owner's limits."
+  }
+]
