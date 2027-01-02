@@ -912,7 +912,9 @@ name = "satbraid-mcp"
 version = "0.3.0"
 dependencies = [
  "fd-lock",
+ "k256",
  "satbraid-contracts",
+ "satbraid-core",
  "satbraid-events",
  "satbraid-evidence",
  "satbraid-kernel-host",
@@ -920,9 +922,12 @@ dependencies = [
  "satbraid-nostr",
  "satbraid-payments",
  "satbraid-protocol",
+ "satbraid-risk",
  "satbraid-verifier",
+ "satbraid-wallet-policy",
  "serde",
  "serde_json",
+ "sha2",
  "tungstenite",
 ]
 

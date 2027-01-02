@@ -2360,6 +2360,7 @@ mod tests {
                 // P1-6: relayed to a separately configured satbraidd, which validates them. This
                 // server signs nothing and decides nothing.
                 "form_contract",
+                "prepare_refund",
                 "open_contract",
                 "contract_event_signing_digest",
                 "submit_contract_event",

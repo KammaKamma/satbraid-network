@@ -37,6 +37,11 @@ serde_json = "1"
 fd-lock = "4.0.4"
 
 [dev-dependencies]
+satbraid-core = { path = "../../crates/core" }
+satbraid-wallet-policy = { path = "../../crates/wallet-policy" }
+sha2 = "0.10"
+satbraid-risk = { path = "../../crates/risk" }
+k256 = { version = "0.13", default-features = false, features = ["schnorr", "std"] }
 # One real in-process relay for tests/negotiation_e2e.rs's round-trip test — same reasoning and
 # same minimal usage as adapters/nostr/Cargo.toml's own dev-dependency on this.
 tungstenite = { version = "0.24", default-features = false, features = ["handshake"] }
